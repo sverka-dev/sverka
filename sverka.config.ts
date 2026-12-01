@@ -31,6 +31,10 @@ const lint = new ShellStep(ci, "lint", {
   command: "bun run lint",
   dependsOn: [typecheck.node.id],
 });
+const specLint = new ShellStep(ci, "spec-lint", {
+  command: "bun run spec:lint",
+  dependsOn: [typecheck.node.id],
+});
 const test = new ShellStep(ci, "test", {
   command: "bun run test",
   dependsOn: [lint.node.id],
@@ -230,6 +234,7 @@ const selfRun = new ShellStep(ci, "self-run", {
 // the full check set so forks and merge refs get identical coverage.
 const ciRoots = [
   test.node.id, // pulls build → typecheck → lint via dependsOn
+  specLint.node.id,
   policy.node.id, // pulls lint-sarif via artifact input
   audit.node.id,
   auditRecheck.node.id,
