@@ -178,3 +178,6 @@ bro.config.local.json
 eslint.sarif
 .arena/
 reports/
+
+# Beads / Dolt files (added by bd init)
+*.gate.lock*
