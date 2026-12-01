@@ -1,3 +1,14 @@
+## 0.2.49 (2026-12-01)
+
+### 🚀 Features
+
+- **specs:** adopt bro KEY-N spec facade + mesh rig pin (sv-kxqx) ([#440](https://github.com/sverka-dev/sverka/pull/440))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov
+
 ## 0.2.48 (2026-10-22)
 
 ### 🩹 Fixes
