@@ -5,7 +5,7 @@ compatibility shim for tools that read `CLAUDE.md`. Project overview, build
 commands, conventions, known issues, and the Beads workflow are all
 maintained there. Do not edit content here; edit `AGENTS.md`.
 
-<!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:6cd5cc61 -->
+<!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:1105d646 -->
 
 ## Beads Issue Tracker
 
@@ -50,7 +50,6 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 
    # Team-maintainer opt-in only, unless current instructions forbid it:
    git pull --rebase
-   bd dolt push
    git push
    git status
    ```

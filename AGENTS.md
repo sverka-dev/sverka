@@ -65,7 +65,7 @@ Sverka is a **local-first check runner for AI agents**. Core value: one
 `sverka run --format json` replaces N tool-call round-trips. CI compilation
 is optional. SaaS/browser execution is deferred.
 
-<!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:970c3bf2 -->
+<!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:46cd31e7 -->
 
 ## Beads Issue Tracker
 

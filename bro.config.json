@@ -1,4 +1,5 @@
 {
+  "mesh": { "rig": "mesh://sverka-dev/sverka" },
   "act": {
     "docsPaths": ["*.md", "specs/", "engdocs/"]
   },
