@@ -76,10 +76,16 @@ const policy = new ShellStep(ci, "policy", {
 // Re-check when a fixed braces ships.
 // GHSA-238p-pmpm-9mq7 (katex, low) is pinned to ^0.16 by markdownlint —
 // the 0.18 fix is a transitive major bump upstream doesn't allow yet.
+// GHSA-3924-r96c-gp9w (minimatch, low) is exact-pinned to 11.0.8 by
+// @nx/devkit upstream — patched 11.0.10+ unreachable until nx repins.
 // audit-recheck below fails once an ignored advisory stops appearing —
 // i.e. the fix shipped and the lockfile picked it up — so stale ignores
 // get removed instead of silently masking new findings forever.
-const AUDIT_IGNORES = ["GHSA-vfj7-8cjw-p6xm", "GHSA-238p-pmpm-9mq7"];
+const AUDIT_IGNORES = [
+  "GHSA-vfj7-8cjw-p6xm",
+  "GHSA-238p-pmpm-9mq7",
+  "GHSA-3924-r96c-gp9w",
+];
 const auditIgnoreFlags = AUDIT_IGNORES.map((id) => `--ignore ${id}`).join(" ");
 const auditIgnoreIds = AUDIT_IGNORES.join(" ");
 const audit = new ShellStep(ci, "audit", {
