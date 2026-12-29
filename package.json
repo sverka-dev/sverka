@@ -32,7 +32,6 @@
     "@nx-devkit/typescript": "0.2.24",
     "@nx/js": "^24.2.1",
     "@secretlint/secretlint-rule-preset-recommend": "13.1.0",
-    "sverka": "workspace:*",
     "@sverka/workflow": "workspace:*",
     "@types/node": "26.6.12",
     "cspell": "10.7.0",
@@ -43,8 +42,9 @@
     "prettier": "3.10.3",
     "publint": "0.3.25",
     "secretlint": "15.5.0",
+    "sverka": "workspace:*",
     "tsdown": "0.23.13",
-    "typescript": "7.1.2",
+    "typescript": "6.0.3",
     "typescript-eslint": "8.79.0",
     "vitest": "5.1.2"
   },
