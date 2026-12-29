@@ -78,10 +78,7 @@ const policy = new ShellStep(ci, "policy", {
 // audit-recheck below fails once an ignored advisory stops appearing —
 // i.e. the fix shipped and the lockfile picked it up — so stale ignores
 // get removed instead of silently masking new findings forever.
-const AUDIT_IGNORES = [
-  "GHSA-238p-pmpm-9mq7",
-  "GHSA-3924-r96c-gp9w",
-];
+const AUDIT_IGNORES = ["GHSA-238p-pmpm-9mq7", "GHSA-3924-r96c-gp9w"];
 const auditIgnoreFlags = AUDIT_IGNORES.map((id) => `--ignore ${id}`).join(" ");
 const auditIgnoreIds = AUDIT_IGNORES.join(" ");
 const audit = new ShellStep(ci, "audit", {
