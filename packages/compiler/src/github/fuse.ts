@@ -171,7 +171,7 @@ export function assertUniformGroupReachability(
       entries
         .filter((e) => reachCache.get(e.id)?.has(m.id))
         .map((e) => e.id)
-        .sort()
+        .sort((x, y) => x.localeCompare(y))
         .join(","),
     );
     if (new Set(sets).size > 1) {
