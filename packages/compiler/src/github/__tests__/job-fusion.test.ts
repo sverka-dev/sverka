@@ -4,6 +4,7 @@ import {
   Project,
   Pipeline,
   ShellStep,
+  PipelineCallStep,
   Entry,
   synthesize,
 } from "@sverka/workflow";
@@ -201,5 +202,53 @@ describe("compileGithub — job fusion safety", () => {
     expect(() => compileJobs(synthesize(proj))).toThrow(
       /disagree on 'environment'/,
     );
+  });
+
+  it("rejects pipeline-call steps inside a group", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    const callee = new Pipeline(proj, "callee");
+    new ShellStep(callee, "inner", { command: "echo hi" });
+    new ShellStep(p, "build", { command: "bun run build", job: "verify" });
+    new PipelineCallStep(p, "invoke", {
+      callee: callee.node.id,
+      job: "verify",
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["build", "invoke"],
+    });
+    expect(() => compileJobs(synthesize(proj))).toThrow(/pipeline call/);
+  });
+
+  it("rejects groups whose members are reached by different entries", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", { command: "bun run build", job: "verify" });
+    new ShellStep(p, "lint", { command: "bun run lint", job: "verify" });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["build"],
+    });
+    new Entry(p, "on-pr", {
+      trigger: { kind: "changeRequest" },
+      roots: ["build", "lint"],
+    });
+    expect(() => compileJobs(synthesize(proj))).toThrow(
+      /reached by different entries/,
+    );
+  });
+
+  it("sanitizes freeform group hints into valid job ids", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", { command: "bun run build", job: "my group!" });
+    new ShellStep(p, "lint", { command: "bun run lint", job: "my group!" });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["lint"],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    expect(Object.keys(yaml.jobs)).toEqual(["my-group-"]);
   });
 });

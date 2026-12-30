@@ -31,7 +31,7 @@ export function buildJobIdMap(
     if (step.job !== undefined) {
       let groupId = groupIds.get(step.job);
       if (groupId === undefined) {
-        groupId = unique(step.job);
+        groupId = unique(sanitizeJobId(step.job));
         groupIds.set(step.job, groupId);
       }
       map.set(step.id, groupId);
@@ -43,4 +43,17 @@ export function buildJobIdMap(
   }
 
   return map;
+}
+
+/**
+ * CI job ids must start with a letter or underscore and carry only
+ * alphanumerics, dashes, and underscores. The group hint is freeform user
+ * input, so coerce it: invalid characters become dashes, a leading digit
+ * gets an underscore prefix, and an empty result falls back to a constant.
+ */
+function sanitizeJobId(hint: string): string {
+  let out = hint.replace(/[^A-Za-z0-9_-]/g, "-");
+  if (out.length === 0) out = "group";
+  if (!/^[A-Za-z_]/.test(out)) out = `_${out}`;
+  return out;
 }

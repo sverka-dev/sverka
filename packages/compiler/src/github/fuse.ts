@@ -67,6 +67,12 @@ function validateGroupedSteps(steps: readonly StepDefinition[]): void {
           "UNSUPPORTED_FEATURE",
         );
       }
+      if (member.call !== undefined) {
+        throw new GithubTargetError(
+          `step '${member.id}' in job group '${group}' is a pipeline call — a reusable-workflow job cannot carry sibling steps; split the group`,
+          "UNSUPPORTED_FEATURE",
+        );
+      }
       for (const op of member.operations) {
         if (op.kind === "agent" || op.kind === "exportOutput") {
           throw new GithubTargetError(
@@ -98,7 +104,69 @@ const FUSION_CRITICAL_PROPS = [
   "services",
   "container",
   "runsOn",
+  "timeoutMinutes",
+  "concurrency",
 ] as const;
+
+/**
+ * Validate that members of each job group are reached by the same set of
+ * entries. Members reached by different entries would need different job
+ * gates — but a fused job carries exactly one `if`, so the fusion would
+ * either skip required work or run it on the wrong events. Fail loud; the
+ * user splits the group or aligns the entries.
+ */
+export function assertUniformGroupReachability(
+  entries: readonly { id: string; roots: readonly string[] }[],
+  pipeline: import("@sverka/workflow").PipelineDefinition,
+  steps: readonly StepDefinition[],
+): void {
+  const groups = new Map<string, StepDefinition[]>();
+  for (const step of steps) {
+    if (step.job === undefined) continue;
+    const list = groups.get(step.job) ?? [];
+    list.push(step);
+    groups.set(step.job, list);
+  }
+  if (groups.size === 0) return;
+  const reachCache = new Map(
+    entries.map((e) => [e.id, reachableStepIds(e.roots, pipeline)]),
+  );
+  for (const [group, members] of groups) {
+    if (members.length < 2) continue;
+    const sets = members.map((m) =>
+      entries
+        .filter((e) => reachCache.get(e.id)?.has(m.id))
+        .map((e) => e.id)
+        .sort()
+        .join(","),
+    );
+    if (new Set(sets).size > 1) {
+      throw new GithubTargetError(
+        `job group '${group}' members are reached by different entries — a fused job carries one gate and cannot honor both; split the group or align the entries`,
+        "UNSUPPORTED_FEATURE",
+      );
+    }
+  }
+}
+
+// Mirrors lower.ts reachableStepIds — duplicated here to keep the fusion
+// module self-contained; the graph walk is trivial.
+function reachableStepIds(
+  roots: readonly string[],
+  pipeline: import("@sverka/workflow").PipelineDefinition,
+): ReadonlySet<string> {
+  const stepById = new Map(pipeline.steps.map((s) => [s.id, s]));
+  const out = new Set<string>();
+  const walk = (id: string): void => {
+    if (out.has(id)) return;
+    out.add(id);
+    const step = stepById.get(id);
+    if (!step) return;
+    for (const dep of step.dependencies) walk(dep.producer);
+  };
+  for (const root of roots) walk(root);
+  return out;
+}
 
 function assertMergeable(members: readonly GithubJob[]): void {
   const first = members[0]!;

@@ -211,6 +211,10 @@ repeated bootstrap. Declare a shared `job` hint to fuse steps into one
 job:
 
 ```ts
+import { Entry, Pipeline, Project, ShellStep } from "@sverka/workflow";
+
+// `ci` is the pipeline the steps belong to, `push()`/`changeRequest()`
+// the triggers — see the full example above.
 const build = new ShellStep(ci, "build", { command: "bun run build" });
 const lint = new ShellStep(ci, "lint", {
   command: "bun run lint",

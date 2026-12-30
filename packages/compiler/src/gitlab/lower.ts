@@ -122,6 +122,20 @@ export function lowerGitlab(graph: DefinitionGraph): GitlabTargetGraph {
   });
 
   const jobIdMap = buildJobIdMap(stepsForJobs);
+  {
+    const jobCounts = new Map<string, number>();
+    for (const id of jobIdMap.values()) {
+      jobCounts.set(id, (jobCounts.get(id) ?? 0) + 1);
+    }
+    for (const [id, count] of jobCounts) {
+      if (count > 1) {
+        throw new GitlabTargetError(
+          `job group '${id}' — the gitlab target cannot fuse steps into one job yet; remove the job hint or split the group`,
+          "LOWER_FAILED",
+        );
+      }
+    }
+  }
 
   // Compute stages from topological levels.
   const { stageMap, stages: baseStages } = computeStages(
