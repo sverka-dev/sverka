@@ -75,7 +75,11 @@ function validateMember(
       `step '${member.id}' in job group '${group}' uses matrix — matrix steps cannot share a job`,
     );
   }
-  if (member.call !== undefined) {
+  if (
+    member.call !== undefined ||
+    member.childPipeline !== undefined ||
+    member.downstream !== undefined
+  ) {
     fail(
       `step '${member.id}' in job group '${group}' is a pipeline call — a trigger job cannot carry sibling script lines; split the group`,
     );
@@ -148,6 +152,18 @@ const FUSION_CRITICAL_PROPS = [
   "services",
   "rules",
   "cache",
+  "timeout",
+  "allowFailure",
+  "retry",
+  "parallel",
+  "interruptible",
+  "tags",
+  "idTokens",
+  "resourceGroup",
+  "when",
+  "start_in",
+  "release",
+  "pages",
 ] as const;
 
 function assertMergeable(members: readonly GitlabJob[]): void {
@@ -163,6 +179,38 @@ function assertMergeable(members: readonly GitlabJob[]): void {
       }
     }
   }
+}
+
+/** Artifact specs merge across members: paths union. Any divergence in
+ * the non-path properties (reports, expireIn, access, when) is a compile
+ * error — picking one member's spec would silently drop another's. */
+function mergeArtifacts(
+  ordered: readonly GitlabJob[],
+  groupId: string,
+): GitlabJob["artifacts"] {
+  const specs = ordered
+    .map((m) => m.artifacts)
+    .filter((a): a is NonNullable<typeof a> => a !== undefined);
+  if (specs.length === 0) return undefined;
+  const reference = JSON.stringify(
+    specs.map(({ paths: _paths, ...rest }) => rest),
+  );
+  const first = JSON.stringify(
+    (() => {
+      const { paths: _paths, ...rest } = specs[0]!;
+      return rest;
+    })(),
+  );
+  for (const specJson of JSON.parse(reference) as unknown[]) {
+    if (JSON.stringify(specJson) !== first) {
+      throw new GitlabTargetError(
+        `job group '${groupId}' members disagree on artifact properties — fusing them would silently drop one member's reports/expiry; split the group or align the members`,
+        "LOWER_FAILED",
+      );
+    }
+  }
+  const paths = [...new Set(specs.flatMap((s) => [...(s.paths ?? [])]))];
+  return { ...specs[0]!, ...(paths.length > 0 ? { paths } : {}) };
 }
 
 function mergeMembers(
@@ -185,10 +233,13 @@ function mergeMembers(
     Object.assign(variables, member.variables);
   }
 
+  const artifacts = mergeArtifacts(ordered, first.id);
+
   return {
     ...first,
     script,
     needs,
+    ...(artifacts !== undefined ? { artifacts } : {}),
     ...(beforeScript.length > 0 ? { beforeScript } : {}),
     ...(afterScript.length > 0 ? { afterScript } : {}),
     ...(Object.keys(variables).length > 0 ? { variables } : {}),

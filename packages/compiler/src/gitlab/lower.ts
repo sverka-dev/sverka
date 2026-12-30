@@ -46,6 +46,7 @@ import type {
 import { GitlabTargetError } from "./errors.js";
 import { buildJobIdMap } from "../job-ids.js";
 import { fuseGroupedJobs } from "./fuse.js";
+import { assertUniformGroupReachability } from "../group-hints.js";
 import { shellQuoteSingle, wrapStdoutCaptureLine } from "../stdout-capture.js";
 import { compilerVersion } from "../internal/version.js";
 
@@ -137,6 +138,14 @@ export function lowerGitlab(graph: DefinitionGraph): GitlabTargetGraph {
   // defense-in-depth re-check inside the sandboxed agent job).
   const jobMentionMap = buildJobMentionMap(pipeline, stepsForJobs, jobIdMap);
 
+  assertUniformGroupReachability(
+    pipeline.entries,
+    pipeline,
+    stepsForJobs,
+    (message) => {
+      throw new GitlabTargetError(message, "LOWER_FAILED");
+    },
+  );
   const jobs = fuseGroupedJobs(
     lowerSteps(stepsForJobs, jobIdMap, stageMap, jobRulesMap, jobMentionMap),
     stepsForJobs,

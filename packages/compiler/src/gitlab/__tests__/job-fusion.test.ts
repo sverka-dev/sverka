@@ -96,4 +96,22 @@ describe("compileGitlab — job fusion (job group hint)", () => {
       /disagree on 'environment'/,
     );
   });
+
+  it("rejects groups whose members are reached by different entries", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", { command: "bun run build", job: "verify" });
+    new ShellStep(p, "lint", { command: "bun run lint", job: "verify" });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["build"],
+    });
+    new Entry(p, "on-pr", {
+      trigger: { kind: "changeRequest" },
+      roots: ["build", "lint"],
+    });
+    expect(() => compileJobs(synthesize(proj))).toThrow(
+      /reached by different entries/,
+    );
+  });
 });
