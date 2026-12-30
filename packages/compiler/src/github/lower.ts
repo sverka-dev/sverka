@@ -38,6 +38,7 @@ import type {
 } from "./types.js";
 import { GithubTargetError } from "./errors.js";
 import { buildJobIdMap } from "../job-ids.js";
+import { fuseGroupedJobs } from "./fuse.js";
 import { wrapStdoutCaptureLine } from "../stdout-capture.js";
 import { compilerVersion } from "../internal/version.js";
 
@@ -125,15 +126,19 @@ function lowerSinglePipeline(
   const triggers = lowerTriggers(pipeline.entries, pipeline.inputs);
   const gateMap = buildJobGateMap(pipeline, reachableSteps, jobIdMap, false);
   const mentionMap = buildJobMentionMap(pipeline, reachableSteps, jobIdMap);
-  const jobs = lowerStepsWithCalls(reachableSteps, {
+  const jobs = fuseGroupedJobs(
+    lowerStepsWithCalls(reachableSteps, {
+      jobIdMap,
+      pipelineId: pipeline.id,
+      pipelineMap: new Map([[pipeline.id, pipeline]]),
+      bootstrap: pipeline.bootstrap,
+      config,
+      gateMap,
+      mentionMap,
+    }),
+    reachableSteps,
     jobIdMap,
-    pipelineId: pipeline.id,
-    pipelineMap: new Map([[pipeline.id, pipeline]]),
-    bootstrap: pipeline.bootstrap,
-    config,
-    gateMap,
-    mentionMap,
-  });
+  );
 
   return assemblePipelineTarget(pipeline, triggers, jobs);
 }
@@ -265,15 +270,19 @@ function lowerPipelineInGraph(
   const mentionMap = hasEntries
     ? buildJobMentionMap(pipeline, reachableSteps, jobIdMap)
     : new Map<string, readonly string[]>();
-  const jobs = lowerStepsWithCalls(reachableSteps, {
+  const jobs = fuseGroupedJobs(
+    lowerStepsWithCalls(reachableSteps, {
+      jobIdMap,
+      pipelineId: pipeline.id,
+      pipelineMap,
+      bootstrap: pipeline.bootstrap,
+      config,
+      gateMap,
+      mentionMap,
+    }),
+    reachableSteps,
     jobIdMap,
-    pipelineId: pipeline.id,
-    pipelineMap,
-    bootstrap: pipeline.bootstrap,
-    config,
-    gateMap,
-    mentionMap,
-  });
+  );
   return assemblePipelineTarget(pipeline, triggers, jobs);
 }
 

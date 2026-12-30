@@ -1,0 +1,200 @@
+// Job fusion for the GitHub target: steps carrying a shared `job` group
+// hint are compiled into one CI job instead of the one-job-per-step
+// default. The fusion is a post-pass over per-step lowered jobs — each
+// member is lowered with the final (shared) job id, so needs translation,
+// gates, and mentions stay consistent; this pass only concatenates the
+// member jobs into one.
+
+import type { StepDefinition } from "@sverka/workflow";
+import { GithubTargetError } from "./errors.js";
+import type { GithubJob, GithubStep } from "./types.js";
+
+/**
+ * Fuse jobs that share an id (because their steps carry the same `job`
+ * hint) into single jobs. Jobs with unique ids pass through unchanged,
+ * preserving first-appearance order of job ids.
+ */
+export function fuseGroupedJobs(
+  jobs: readonly GithubJob[],
+  steps: readonly StepDefinition[],
+  jobIdMap: ReadonlyMap<string, string>,
+): readonly GithubJob[] {
+  const counts = new Map<string, number>();
+  for (const job of jobs) {
+    counts.set(job.id, (counts.get(job.id) ?? 0) + 1);
+  }
+  if ([...counts.values()].every((n) => n === 1)) {
+    return [...jobs];
+  }
+
+  validateGroupedSteps(steps);
+
+  const result: GithubJob[] = [];
+  const seen = new Set<string>();
+  for (const job of jobs) {
+    if (seen.has(job.id)) continue;
+    seen.add(job.id);
+    const members = jobs.filter((j) => j.id === job.id);
+    if (members.length === 1) {
+      result.push(job);
+      continue;
+    }
+    result.push(mergeMembers(members, steps, jobIdMap));
+  }
+  return result;
+}
+
+/** Steps eligible for fusion must be plain shell steps: matrix legs,
+ * agent ops, and exportOutput job-output wiring all assume one step per
+ * job and have no meaningful in-job semantics yet. Value dependencies
+ * between group members are invalid for the same reason (`needs.self`
+ * cannot resolve). Fail loud instead of compiling a broken workflow. */
+function validateGroupedSteps(steps: readonly StepDefinition[]): void {
+  const groups = new Map<string, StepDefinition[]>();
+  for (const step of steps) {
+    if (step.job === undefined) continue;
+    const list = groups.get(step.job) ?? [];
+    list.push(step);
+    groups.set(step.job, list);
+  }
+  for (const [group, members] of groups) {
+    if (members.length < 2) continue;
+    const memberIds = new Set(members.map((m) => m.id));
+    for (const member of members) {
+      if (member.matrix !== undefined) {
+        throw new GithubTargetError(
+          `step '${member.id}' in job group '${group}' uses matrix — matrix steps cannot share a job`,
+          "UNSUPPORTED_FEATURE",
+        );
+      }
+      for (const op of member.operations) {
+        if (op.kind === "agent" || op.kind === "exportOutput") {
+          throw new GithubTargetError(
+            `step '${member.id}' in job group '${group}' uses ${op.kind} operations — these cannot share a job yet; split the group`,
+            "UNSUPPORTED_FEATURE",
+          );
+        }
+      }
+      for (const dep of member.dependencies) {
+        if (dep.kind === "value" && memberIds.has(dep.producer)) {
+          throw new GithubTargetError(
+            `step '${member.id}' in job group '${group}' has a value dependency on group member '${dep.producer}' — value outputs cannot cross steps inside one job; use artifacts or split the group`,
+            "UNSUPPORTED_FEATURE",
+          );
+        }
+      }
+    }
+  }
+}
+
+function mergeMembers(
+  members: readonly GithubJob[],
+  steps: readonly StepDefinition[],
+  jobIdMap: ReadonlyMap<string, string>,
+): GithubJob {
+  const ordered = topoOrder(members, steps, jobIdMap);
+  const first = ordered[0]!;
+
+  const mergedSteps: GithubStep[] = [...first.steps];
+  for (const member of ordered.slice(1)) {
+    mergedSteps.push(...stripSharedBootstrap(member.steps, first.steps));
+  }
+
+  const needs = [
+    ...new Set(
+      ordered.flatMap((m) => m.needs).filter((n) => n !== first.id),
+    ),
+  ];
+
+  const outputs: Record<string, string> = {};
+  for (const member of ordered) {
+    Object.assign(outputs, member.outputs);
+  }
+
+  const withoutInternalDownloads = dropInternalDownloads(mergedSteps);
+
+  return {
+    ...first,
+    needs,
+    steps: withoutInternalDownloads,
+    ...(Object.keys(outputs).length > 0 ? { outputs } : {}),
+  };
+}
+
+/** Order group members so producers precede their consumers. Members with
+ * no internal dependency relation keep their original relative order. */
+function topoOrder(
+  members: readonly GithubJob[],
+  steps: readonly StepDefinition[],
+  jobIdMap: ReadonlyMap<string, string>,
+): readonly GithubJob[] {
+  const groupStepIds = steps
+    .filter((s) => jobIdMap.get(s.id) === members[0]!.id)
+    .map((s) => s.id);
+  // Steps lower in pipeline order, members arrive in that same order — zip.
+  if (groupStepIds.length !== members.length) {
+    return members;
+  }
+  const byProducer = new Map<string, GithubJob>();
+  groupStepIds.forEach((id, i) => byProducer.set(id, members[i]!));
+
+  const stepById = new Map(steps.map((s) => [s.id, s]));
+  const groupSet = new Set(groupStepIds);
+  const result: GithubJob[] = [];
+  const placed = new Set<string>();
+  const pending = [...groupStepIds];
+  let guard = pending.length * pending.length + 1;
+  while (pending.length > 0 && guard-- > 0) {
+    const nextId = pending.find((id) =>
+      stepById.get(id)!.dependencies.every(
+        (d) => !groupSet.has(d.producer) || placed.has(d.producer),
+      ),
+    );
+    if (nextId === undefined) break; // cycle — impossible in a valid DAG
+    result.push(byProducer.get(nextId)!);
+    placed.add(nextId);
+    pending.splice(pending.indexOf(nextId), 1);
+  }
+  for (const id of pending) result.push(byProducer.get(id)!);
+  return result;
+}
+
+/** Bootstrap steps (checkout, toolchain setup, dependency install) are
+ * deterministic per pipeline config, so every member's job starts with the
+ * same prefix. Strip a member's leading steps while they exactly match the
+ * first member's leading steps at the same position — what remains is the
+ * member's own work. */
+function stripSharedBootstrap(
+  memberSteps: readonly GithubStep[],
+  firstSteps: readonly GithubStep[],
+): readonly GithubStep[] {
+  let strip = 0;
+  while (
+    strip < memberSteps.length &&
+    strip < firstSteps.length &&
+    JSON.stringify(memberSteps[strip]) === JSON.stringify(firstSteps[strip])
+  ) {
+    strip++;
+  }
+  return [...memberSteps.slice(strip)];
+}
+
+/** An artifact produced and consumed inside one job needs no download —
+ * the file is already on disk. Uploads are kept: external consumers or
+ * debugging may still need them. */
+function dropInternalDownloads(
+  steps: readonly GithubStep[],
+): readonly GithubStep[] {
+  const uploaded = new Set<string>();
+  for (const step of steps) {
+    if (step.uses?.startsWith("actions/upload-artifact@")) {
+      const name = step.with?.["name"];
+      if (typeof name === "string") uploaded.add(name);
+    }
+  }
+  return steps.filter((step) => {
+    if (!step.uses?.startsWith("actions/download-artifact@")) return true;
+    const name = step.with?.["name"];
+    return !(typeof name === "string" && uploaded.has(name));
+  });
+}
