@@ -110,6 +110,22 @@ export function lowerGitlab(graph: DefinitionGraph): GitlabTargetGraph {
   const pipeline = rootPipelines[0]!;
   const reachableSteps = filterReachableSteps(pipeline);
   // Expand pipeline-call steps into inline namespaced jobs.
+  // Pipeline-call expansion removes call steps — validate their group
+  // hints first, or a grouped call would silently compile as separate
+  // jobs instead of failing loud.
+  for (const step of reachableSteps) {
+    if (
+      step.job !== undefined &&
+      (step.call !== undefined ||
+        step.childPipeline !== undefined ||
+        step.downstream !== undefined)
+    ) {
+      throw new GitlabTargetError(
+        `step '${step.id}' in job group '${step.job}' is a pipeline call — a trigger job cannot share a job with script steps; split the group`,
+        "LOWER_FAILED",
+      );
+    }
+  }
   const expandedSteps = expandPipelineCalls(graph, reachableSteps);
 
   // Collect component includes (F-32). Component steps become include entries,

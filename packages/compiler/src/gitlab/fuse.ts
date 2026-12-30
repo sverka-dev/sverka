@@ -258,8 +258,9 @@ function mergeMembers(
 
   const artifacts = mergeArtifacts(ordered, first.id);
 
+  const { beforeScript: _before, afterScript: _after, ...rest } = first;
   return {
-    ...first,
+    ...rest,
     script,
     needs,
     ...(artifacts !== undefined ? { artifacts } : {}),

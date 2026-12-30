@@ -230,3 +230,10 @@ compile-time error. Members with a working directory or a condition are
 rejected, as are conflicting variable values. Hooks interleave per
 member in topological order; `after_script` lines collect at the end.
 Artifact specs merge with a paths union.
+
+The full compile-time restriction set: matrix steps, agent or
+exportOutput operations, pipeline calls (including child/downstream
+triggers — validated before call expansion), conditions, working
+directories, intra-group value dependencies, circular needs through
+external steps, divergent entry reachability, divergent job-level
+fields, artifact-property mismatches, and conflicting variable values.

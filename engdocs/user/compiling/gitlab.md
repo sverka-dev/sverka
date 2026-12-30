@@ -156,7 +156,8 @@ on `environment`, `image`, `services`, `rules`, `cache`, and every other
 job-level setting. Members using a working directory or a condition are
 rejected: inside one job neither can scope itself to the member's own
 commands. Conflicting variable values across members are likewise a
-compile error. Each member's `before_script` interleaves with its own
+compile error, as are pipeline calls, artifact-property mismatches, and
+circular `needs` through external steps. Each member's `before_script` interleaves with its own
 commands in topological order; `after_script` lines collect at the end.
 
 See
