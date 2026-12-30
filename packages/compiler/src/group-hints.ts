@@ -56,13 +56,17 @@ function reachableStepIds(
 ): ReadonlySet<string> {
   const stepById = new Map(pipeline.steps.map((s) => [s.id, s]));
   const out = new Set<string>();
-  const walk = (id: string): void => {
-    if (out.has(id)) return;
+  // Explicit stack — deep pipelines must not depend on call-stack depth.
+  const stack = [...roots].reverse();
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (out.has(id)) continue;
     out.add(id);
     const step = stepById.get(id);
-    if (!step) return;
-    for (const dep of step.dependencies) walk(dep.producer);
-  };
-  for (const root of roots) walk(root);
+    if (!step) continue;
+    for (let i = step.dependencies.length - 1; i >= 0; i--) {
+      stack.push(step.dependencies[i]!.producer);
+    }
+  }
   return out;
 }

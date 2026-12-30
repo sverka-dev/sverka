@@ -125,16 +125,22 @@ function transitiveProducers(
 ): ReadonlySet<string> {
   const byId = new Map(steps.map((s) => [s.id, s]));
   const out = new Set<string>();
-  const walk = (id: string): void => {
-    if (out.has(id)) return;
+  // Explicit stack — deep pipelines must not depend on call-stack depth.
+  const startStep = byId.get(start);
+  // Reverse push order so the pop order matches the original recursive
+  // depth-first traversal — diagnostics keep identifying the same step.
+  const stack = startStep
+    ? startStep.dependencies.map((d) => d.producer).reverse()
+    : [];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (out.has(id)) continue;
     out.add(id);
     const step = byId.get(id);
-    if (!step) return;
-    for (const dep of step.dependencies) walk(dep.producer);
-  };
-  const startStep = byId.get(start);
-  if (startStep) {
-    for (const dep of startStep.dependencies) walk(dep.producer);
+    if (!step) continue;
+    for (let i = step.dependencies.length - 1; i >= 0; i--) {
+      stack.push(step.dependencies[i]!.producer);
+    }
   }
   return out;
 }

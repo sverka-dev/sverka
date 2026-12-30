@@ -245,6 +245,25 @@ describe("compileGitlab — job fusion (job group hint)", () => {
     expect(job["before_script"]).toEqual([]);
     expect(job["script"]).toEqual(["npm run build", "npm test"]);
   });
+  it("handles deep dependency chains without stack overflow", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    const depth = 1500;
+    new ShellStep(p, "step-0", { command: "echo 0", job: "verify" });
+    for (let i = 1; i < depth; i++) {
+      new ShellStep(p, `step-${i}`, {
+        command: `echo ${i}`,
+        dependsOn: [`step-${i - 1}`],
+        job: "verify",
+      });
+    }
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: [`step-${depth - 1}`],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    expect(yaml.jobs["verify"]!.script).toHaveLength(depth);
+  });
   it("fuses callee-internal groups per call path after expansion", () => {
     const proj = new Project("test");
     const deploy = new Pipeline(proj, "deploy");
