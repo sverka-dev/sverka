@@ -178,7 +178,7 @@ jobs:
           bun-version: 1.4.3
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
-      - run: bun audit --ignore GHSA-238p-pmpm-9mq7 --ignore GHSA-3924-r96c-gp9w
+      - run: bun audit --ignore GHSA-238p-pmpm-9mq7
   audit-recheck:
     name: audit-recheck
     runs-on: ubuntu-latest
@@ -200,10 +200,10 @@ jobs:
       - run: rc=0; out=$(bun audit 2>&1) || rc=$?; if [ "$rc" -ne 0 ] && ! echo "$out" |
           grep -q "GHSA-"; then echo "bun audit failed (registry/infra) —
           recheck skipped"; exit 0; fi; missing=""; for id in
-          GHSA-238p-pmpm-9mq7 GHSA-3924-r96c-gp9w; do echo "$out" | grep -q
-          "$id" || missing="$missing $id"; done; [ -z "$missing" ] || { echo
-          "upstream fix shipped — remove audit ignores:$missing"; exit 1; };
-          echo "all ignored advisories still apply"
+          GHSA-238p-pmpm-9mq7; do echo "$out" | grep -q "$id" ||
+          missing="$missing $id"; done; [ -z "$missing" ] || { echo "upstream
+          fix shipped — remove audit ignores:$missing"; exit 1; }; echo "all
+          ignored advisories still apply"
         shell: sh
   format:
     name: format
