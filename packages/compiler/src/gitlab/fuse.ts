@@ -252,32 +252,24 @@ function mergeMembers(
   // (cleanup) collect at the very end. The effective hook is the
   // member's own when declared, the pipeline default otherwise — a
   // member relying on the default must still get it inside the group.
-  const sameList = (
-    a: readonly string[] | undefined,
-    b: readonly string[] | undefined,
-  ) =>
-    a === b ||
-    (a !== undefined &&
-      b !== undefined &&
-      a.length === b.length &&
-      a.every((v, i) => v === b[i]));
+  // Hooks always fold per member: in the unfused pipeline each
+  // member's job re-runs its setup before its commands, and fusing
+  // must preserve that — a hook inherited once at job start cannot
+  // re-arm state a later member depends on. When any folding happens
+  // the fused job emits an empty overriding before_script so the
+  // pipeline default does not leak back in at job start.
   const effectiveBefore = (m: GitlabJob) =>
     m.beforeScript ?? defaults?.beforeScript;
   const effectiveAfter = (m: GitlabJob) =>
     m.afterScript ?? defaults?.afterScript;
-  const beforeUniformDefault = ordered.every((m) =>
-    sameList(effectiveBefore(m), defaults?.beforeScript),
-  );
-  const afterUniformDefault = ordered.every((m) =>
-    sameList(effectiveAfter(m), defaults?.afterScript),
-  );
   const script = ordered.flatMap((m) => [
-    ...(beforeUniformDefault ? [] : (effectiveBefore(m) ?? [])),
+    ...(effectiveBefore(m) ?? []),
     ...m.script,
   ]);
-  const afterScript = afterUniformDefault
-    ? []
-    : ordered.flatMap((m) => [...(effectiveAfter(m) ?? [])]);
+  const afterScript = ordered.flatMap((m) => [...(effectiveAfter(m) ?? [])]);
+  const anyBeforeFolded = ordered.some(
+    (m) => (effectiveBefore(m)?.length ?? 0) > 0,
+  );
   const needs = [
     ...new Set(ordered.flatMap((m) => m.needs).filter((n) => n !== first.id)),
   ];
@@ -305,11 +297,7 @@ function mergeMembers(
     script,
     needs,
     ...(artifacts !== undefined ? { artifacts } : {}),
-    // When hooks were folded into script, an empty before_script
-    // keeps the pipeline default from leaking back in; when every
-    // member simply inherited the default, emit nothing and let the
-    // default apply naturally.
-    ...(!beforeUniformDefault ? { beforeScript: [] } : {}),
+    ...(anyBeforeFolded ? { beforeScript: [] } : {}),
     ...(afterScript.length > 0 ? { afterScript } : {}),
     ...(Object.keys(variables).length > 0 ? { variables } : {}),
   };

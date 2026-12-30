@@ -190,7 +190,7 @@ describe("compileGitlab — job fusion (job group hint)", () => {
     expect(job["before_script"]).toEqual([]);
   });
 
-  it("inherits the pipeline default naturally when all members rely on it", () => {
+  it("folds the pipeline default per member when all members rely on it", () => {
     const proj = new Project("test");
     const p = new Pipeline(proj, "ci", {
       defaults: { beforeScript: ["npm ci"] },
@@ -207,7 +207,14 @@ describe("compileGitlab — job fusion (job group hint)", () => {
     });
     const yaml = compileJobs(synthesize(proj));
     const job = yaml.jobs["verify"]! as Record<string, unknown>;
-    expect(job["script"]).toEqual(["npm run build", "npm test"]);
-    expect(job["before_script"]).toBeUndefined();
+    // each member's unfused job would have run the default setup before
+    // its own commands — the fused job preserves that per member
+    expect(job["script"]).toEqual([
+      "npm ci",
+      "npm run build",
+      "npm ci",
+      "npm test",
+    ]);
+    expect(job["before_script"]).toEqual([]);
   });
 });
