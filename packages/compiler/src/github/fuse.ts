@@ -101,9 +101,7 @@ function mergeMembers(
   }
 
   const needs = [
-    ...new Set(
-      ordered.flatMap((m) => m.needs).filter((n) => n !== first.id),
-    ),
+    ...new Set(ordered.flatMap((m) => m.needs).filter((n) => n !== first.id)),
   ];
 
   const outputs: Record<string, string> = {};
@@ -146,9 +144,11 @@ function topoOrder(
   let guard = pending.length * pending.length + 1;
   while (pending.length > 0 && guard-- > 0) {
     const nextId = pending.find((id) =>
-      stepById.get(id)!.dependencies.every(
-        (d) => !groupSet.has(d.producer) || placed.has(d.producer),
-      ),
+      stepById
+        .get(id)!
+        .dependencies.every(
+          (d) => !groupSet.has(d.producer) || placed.has(d.producer),
+        ),
     );
     if (nextId === undefined) break; // cycle — impossible in a valid DAG
     result.push(byProducer.get(nextId)!);

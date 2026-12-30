@@ -92,9 +92,9 @@ describe("compileGithub — job fusion (job group hint)", () => {
     new ShellStep(p, "build", { command: "bun run build", job: "verify" });
     new Entry(p, "on-push", { trigger: { kind: "push" }, roots: ["lint"] });
     const yaml = compileJobs(synthesize(proj));
-    const runs = yaml
-      .jobs["verify"]!.steps.filter((s) => s.run && s.run !== "bun install")
-      .map((s) => s.run);
+    const runs = yaml.jobs["verify"]!.steps.filter(
+      (s) => s.run && s.run !== "bun install",
+    ).map((s) => s.run);
     expect(runs).toEqual(["bun run build", "bun run lint"]);
   });
 
@@ -160,9 +160,7 @@ describe("compileGithub — job fusion (job group hint)", () => {
     new ShellStep(p, "consumer", {
       command: "echo ${x}",
       dependsOn: ["producer"],
-      inputs: [
-        { kind: "step", step: "producer", output: "x", type: "string" },
-      ],
+      inputs: [{ kind: "step", step: "producer", output: "x", type: "string" }],
       job: "verify",
     });
     new Entry(p, "on-push", { trigger: { kind: "push" }, roots: ["consumer"] });
@@ -177,9 +175,13 @@ describe("compileGithub — job fusion (job group hint)", () => {
       command: "bun run test",
       dependsOn: ["build"],
       job: "verify",
-      matrix: { dimensions: { os: ["ubuntu-latest", "macos-latest"] } } as never,
+      matrix: {
+        dimensions: { os: ["ubuntu-latest", "macos-latest"] },
+      } as never,
     });
     new Entry(p, "on-push", { trigger: { kind: "push" }, roots: ["test"] });
-    expect(() => compileJobs(synthesize(proj))).toThrow(/cannot share a job|matrix/);
+    expect(() => compileJobs(synthesize(proj))).toThrow(
+      /cannot share a job|matrix/,
+    );
   });
 });
