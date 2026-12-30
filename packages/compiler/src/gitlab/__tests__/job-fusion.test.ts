@@ -217,4 +217,31 @@ describe("compileGitlab — job fusion (job group hint)", () => {
     ]);
     expect(job["before_script"]).toEqual([]);
   });
+  it("preserves explicit empty beforeScript overrides against the pipeline default", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci", {
+      defaults: { beforeScript: ["npm ci"] },
+    });
+    new ShellStep(p, "build", {
+      command: "npm run build",
+      job: "verify",
+      beforeScript: [],
+    });
+    new ShellStep(p, "test", {
+      command: "npm test",
+      dependsOn: ["build"],
+      job: "verify",
+      beforeScript: [],
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["test"],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    const job = yaml.jobs["verify"]! as Record<string, unknown>;
+    // members explicitly disabled setup — the fused job must keep the
+    // empty override or the default would run commands they rejected
+    expect(job["before_script"]).toEqual([]);
+    expect(job["script"]).toEqual(["npm run build", "npm test"]);
+  });
 });

@@ -269,7 +269,10 @@ function addComplexJobFields(
   if (job.beforeScript !== undefined) {
     result.before_script = [...job.beforeScript];
   }
-  assignOptionalList(result, "after_script", job.afterScript);
+  // Same override semantics as before_script: empty carries meaning.
+  if (job.afterScript !== undefined) {
+    result.after_script = [...job.afterScript];
+  }
 
   assignJobArtifactsVarsRules(result, job);
 

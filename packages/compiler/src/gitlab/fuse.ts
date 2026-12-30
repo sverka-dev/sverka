@@ -297,8 +297,17 @@ function mergeMembers(
     script,
     needs,
     ...(artifacts !== undefined ? { artifacts } : {}),
-    ...(anyBeforeFolded ? { beforeScript: [] } : {}),
-    ...(afterScript.length > 0 ? { afterScript } : {}),
+    // The override must appear not only when setup commands folded:
+    // a member's explicit empty beforeScript suppresses the pipeline
+    // default, and dropping that override would re-enable setup the
+    // member disabled. Same for afterScript.
+    ...(anyBeforeFolded || ordered.some((m) => m.beforeScript !== undefined)
+      ? { beforeScript: [] }
+      : {}),
+    ...(afterScript.length > 0 ||
+    ordered.some((m) => m.afterScript !== undefined)
+      ? { afterScript }
+      : {}),
     ...(Object.keys(variables).length > 0 ? { variables } : {}),
   };
 }
