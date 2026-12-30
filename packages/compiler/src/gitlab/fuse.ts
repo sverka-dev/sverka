@@ -178,9 +178,9 @@ const FUSION_CRITICAL_PROPS = [
 function assertMergeable(members: readonly GitlabJob[]): void {
   const first = members[0]!;
   for (const prop of FUSION_CRITICAL_PROPS) {
-    const reference = JSON.stringify(first[prop] ?? null);
+    const reference = stableJson(first[prop] ?? null);
     for (const member of members.slice(1)) {
-      if (JSON.stringify(member[prop] ?? null) !== reference) {
+      if (stableJson(member[prop] ?? null) !== reference) {
         throw new GitlabTargetError(
           `job group '${first.id}' members disagree on '${prop}' — fusing them would silently apply one member's ${prop} to all; split the group or align the members`,
           "LOWER_FAILED",
@@ -188,6 +188,10 @@ function assertMergeable(members: readonly GitlabJob[]): void {
       }
     }
   }
+}
+
+function stableJson(value: unknown): string {
+  return JSON.stringify(sortKeysDeep(value));
 }
 
 function sortKeysDeep(value: unknown): unknown {
