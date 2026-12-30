@@ -68,6 +68,17 @@ function validateGroupedSteps(steps: readonly StepDefinition[]): void {
           "UNSUPPORTED_FEATURE",
         );
       }
+      // A step condition lowers to a job-level `if` — inside one job it
+      // cannot govern individual steps: GitHub skips same-job steps after
+      // a failure unless each carries its own `if`, and reference or
+      // expression gates have no step-level representation either, so
+      // fusion would silently change semantics for any conditioned member.
+      if (member.condition !== undefined) {
+        throw new GithubTargetError(
+          `step '${member.id}' in job group '${group}' uses a condition — inside one job it cannot gate individual steps; split the group`,
+          "UNSUPPORTED_FEATURE",
+        );
+      }
       if (member.call !== undefined) {
         throw new GithubTargetError(
           `step '${member.id}' in job group '${group}' is a pipeline call — a reusable-workflow job cannot carry sibling steps; split the group`,
