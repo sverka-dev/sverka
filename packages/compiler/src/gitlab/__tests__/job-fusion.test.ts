@@ -1,0 +1,99 @@
+import { describe, it, expect } from "vitest";
+import {
+  Project,
+  Pipeline,
+  ShellStep,
+  Entry,
+  push,
+  synthesize,
+} from "@sverka/workflow";
+import { compileGitlab } from "../../index.js";
+import { parse } from "yaml";
+
+function compileJobs(graph: ReturnType<typeof synthesize>) {
+  const result = compileGitlab(graph);
+  const doc = parse(result.artifacts[0]!.content) as Record<string, unknown>;
+  const jobs: Record<string, { script: string[] }> = {};
+  for (const [key, value] of Object.entries(doc)) {
+    if (
+      key !== "stages" &&
+      key !== "workflow" &&
+      key !== "variables" &&
+      key !== "include" &&
+      key !== "default" &&
+      typeof value === "object" &&
+      value !== null &&
+      "script" in value
+    ) {
+      jobs[key] = value as { script: string[] };
+    }
+  }
+  return { jobs };
+}
+
+describe("compileGitlab — job fusion (job group hint)", () => {
+  it("compiles steps sharing a job hint into one job with concatenated scripts", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", { command: "bun run build", job: "verify" });
+    new ShellStep(p, "lint", {
+      command: "bun run lint",
+      dependsOn: ["build"],
+      job: "verify",
+    });
+    new Entry(p, "on-push", { trigger: push(), roots: ["lint"] });
+    const yaml = compileJobs(synthesize(proj));
+    expect(Object.keys(yaml.jobs)).toEqual(["verify"]);
+    expect(yaml.jobs["verify"]!.script).toEqual([
+      "bun run build",
+      "bun run lint",
+    ]);
+  });
+
+  it("orders fused members producers-before-consumers", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "lint", {
+      command: "bun run lint",
+      dependsOn: ["build"],
+      job: "verify",
+    });
+    new ShellStep(p, "build", { command: "bun run build", job: "verify" });
+    new Entry(p, "on-push", { trigger: push(), roots: ["lint"] });
+    const yaml = compileJobs(synthesize(proj));
+    expect(yaml.jobs["verify"]!.script).toEqual([
+      "bun run build",
+      "bun run lint",
+    ]);
+  });
+
+  it("keeps ungrouped steps as separate jobs with correct stage ordering", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", { command: "bun run build" });
+    new ShellStep(p, "lint", {
+      command: "bun run lint",
+      dependsOn: ["build"],
+      job: "verify",
+    });
+    new Entry(p, "on-push", { trigger: push(), roots: ["lint"] });
+    const yaml = compileJobs(synthesize(proj));
+    expect(Object.keys(yaml.jobs).sort()).toEqual(["build", "verify"]);
+  });
+
+  it("rejects groups whose members carry different environments", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "check", { command: "echo ok", job: "verify" });
+    new ShellStep(p, "deploy", {
+      command: "echo deploy",
+      dependsOn: ["check"],
+      job: "verify",
+      environment: { name: "production" } as never,
+    });
+    new Entry(p, "on-push", { trigger: push(), roots: ["deploy"] });
+    expect(() => compileJobs(synthesize(proj))).toThrow(
+      /disagree on 'environment'/,
+    );
+  });
+});

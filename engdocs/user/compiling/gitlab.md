@@ -142,3 +142,14 @@ const result = compileGitlab(graph);
 | `import.include`                  | `native`      |
 | `scheduling.delay`                | `native`      |
 | `execution.background`            | `emulated`    |
+
+## Grouping steps into one job
+
+Same authoring as the GitHub target: steps carrying a shared `job` hint
+fuse into one GitLab job with a concatenated `script` (producers before
+consumers), one `needs` union, and one stage. Since members share a
+workspace, artifact passing inside the group is free. Divergence on
+`environment`, `image`, `services`, `rules`, or `cache` fails the compile
+— split the group or align the members. See
+[GitHub — grouping steps](./github.md#grouping-steps-into-one-job) for the
+authoring example.

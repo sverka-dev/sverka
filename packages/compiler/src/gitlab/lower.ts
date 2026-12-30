@@ -45,6 +45,7 @@ import type {
 } from "./types.js";
 import { GitlabTargetError } from "./errors.js";
 import { buildJobIdMap } from "../job-ids.js";
+import { fuseGroupedJobs } from "./fuse.js";
 import { shellQuoteSingle, wrapStdoutCaptureLine } from "../stdout-capture.js";
 import { compilerVersion } from "../internal/version.js";
 
@@ -122,20 +123,6 @@ export function lowerGitlab(graph: DefinitionGraph): GitlabTargetGraph {
   });
 
   const jobIdMap = buildJobIdMap(stepsForJobs);
-  {
-    const jobCounts = new Map<string, number>();
-    for (const id of jobIdMap.values()) {
-      jobCounts.set(id, (jobCounts.get(id) ?? 0) + 1);
-    }
-    for (const [id, count] of jobCounts) {
-      if (count > 1) {
-        throw new GitlabTargetError(
-          `job group '${id}' — the gitlab target cannot fuse steps into one job yet; remove the job hint or split the group`,
-          "LOWER_FAILED",
-        );
-      }
-    }
-  }
 
   // Compute stages from topological levels.
   const { stageMap, stages: baseStages } = computeStages(
@@ -150,12 +137,10 @@ export function lowerGitlab(graph: DefinitionGraph): GitlabTargetGraph {
   // defense-in-depth re-check inside the sandboxed agent job).
   const jobMentionMap = buildJobMentionMap(pipeline, stepsForJobs, jobIdMap);
 
-  const jobs = lowerSteps(
+  const jobs = fuseGroupedJobs(
+    lowerSteps(stepsForJobs, jobIdMap, stageMap, jobRulesMap, jobMentionMap),
     stepsForJobs,
     jobIdMap,
-    stageMap,
-    jobRulesMap,
-    jobMentionMap,
   );
 
   // Spec 54 — append the protected apply stage when any __apply job exists.
@@ -568,8 +553,14 @@ function buildDepsByJob(
   const depsByJob = new Map<string, string[]>();
   for (const step of steps) {
     const jobId = jobIdMap.get(step.id) ?? step.id;
-    const deps = producerIds(step).map((id) => jobIdMap.get(id) ?? id);
-    depsByJob.set(jobId, deps);
+    // Group members share a job id: accumulate the union of external
+    // dependencies. Self-references are intra-group ordering edges, not
+    // job-level dependencies — including them would cycle computeLevel.
+    const deps = producerIds(step)
+      .map((id) => jobIdMap.get(id) ?? id)
+      .filter((id) => id !== jobId);
+    const existing = depsByJob.get(jobId) ?? [];
+    depsByJob.set(jobId, [...new Set([...existing, ...deps])]);
   }
   return depsByJob;
 }
