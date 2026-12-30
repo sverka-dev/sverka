@@ -264,8 +264,15 @@ function addComplexJobFields(
     result.needs = [...job.needs];
   }
 
-  assignOptionalList(result, "before_script", job.beforeScript);
-  assignOptionalList(result, "after_script", job.afterScript);
+  // An empty beforeScript still carries meaning: it overrides the
+  // pipeline default with no setup, so emit it whenever defined.
+  if (job.beforeScript !== undefined) {
+    result.before_script = [...job.beforeScript];
+  }
+  // Same override semantics as before_script: empty carries meaning.
+  if (job.afterScript !== undefined) {
+    result.after_script = [...job.afterScript];
+  }
 
   assignJobArtifactsVarsRules(result, job);
 

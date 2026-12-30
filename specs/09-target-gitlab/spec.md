@@ -210,3 +210,30 @@ class GitlabTargetError extends Error {
 16. Deterministic output (same graph → same YAML)
 17. Stages assigned by topological level
 18. Public API: all exports present, no any types
+
+## Job fusion (`job` group hint)
+
+Same semantics as the GitHub target (Spec 08): steps sharing a `job` hint
+compile into one GitLab job — concatenated `script` ordered producers
+before consumers, `needs` the union minus self-references, stage computed
+from the union of external dependencies. Internal artifact edges need no
+handling: members share one workspace, and GitLab artifact downloads are
+implicit.
+
+Divergence on `environment`, `image`, `services`, `rules`, or `cache`
+between members is a compile-time error, as are matrix steps, agent or
+exportOutput operations, and intra-group value dependencies.
+
+Members must be reached by the same entries (the fused job carries one
+rule set) and agree on every job-level field — divergence is a
+compile-time error. Members with a working directory or a condition are
+rejected, as are conflicting variable values. Hooks interleave per
+member in topological order; `after_script` lines collect at the end.
+Artifact specs merge with a paths union.
+
+The full compile-time restriction set: matrix steps, agent or
+exportOutput operations, pipeline calls (including child/downstream
+triggers — validated before call expansion), conditions, working
+directories, intra-group value dependencies, circular needs through
+external steps, divergent entry reachability, divergent job-level
+fields, artifact-property mismatches, and conflicting variable values.

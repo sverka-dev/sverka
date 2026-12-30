@@ -45,6 +45,8 @@ import type {
 } from "./types.js";
 import { GitlabTargetError } from "./errors.js";
 import { buildJobIdMap } from "../job-ids.js";
+import { fuseGroupedJobs } from "./fuse.js";
+import { assertUniformGroupReachability } from "../group-hints.js";
 import { shellQuoteSingle, wrapStdoutCaptureLine } from "../stdout-capture.js";
 import { compilerVersion } from "../internal/version.js";
 
@@ -108,6 +110,29 @@ export function lowerGitlab(graph: DefinitionGraph): GitlabTargetGraph {
   const pipeline = rootPipelines[0]!;
   const reachableSteps = filterReachableSteps(pipeline);
   // Expand pipeline-call steps into inline namespaced jobs.
+  // Pipeline-call expansion removes call steps — validate their group
+  // hints first, or a grouped call would silently compile as separate
+  // jobs instead of failing loud.
+  const hintCounts = new Map<string, number>();
+  for (const step of reachableSteps) {
+    if (step.job !== undefined) {
+      hintCounts.set(step.job, (hintCounts.get(step.job) ?? 0) + 1);
+    }
+  }
+  for (const step of reachableSteps) {
+    if (
+      step.job !== undefined &&
+      (hintCounts.get(step.job) ?? 0) > 1 &&
+      (step.call !== undefined ||
+        step.childPipeline !== undefined ||
+        step.downstream !== undefined)
+    ) {
+      throw new GitlabTargetError(
+        `step '${step.id}' in job group '${step.job}' is a pipeline call — a trigger job cannot share a job with script steps; split the group`,
+        "LOWER_FAILED",
+      );
+    }
+  }
   const expandedSteps = expandPipelineCalls(graph, reachableSteps);
 
   // Collect component includes (F-32). Component steps become include entries,
@@ -122,20 +147,6 @@ export function lowerGitlab(graph: DefinitionGraph): GitlabTargetGraph {
   });
 
   const jobIdMap = buildJobIdMap(stepsForJobs);
-  {
-    const jobCounts = new Map<string, number>();
-    for (const id of jobIdMap.values()) {
-      jobCounts.set(id, (jobCounts.get(id) ?? 0) + 1);
-    }
-    for (const [id, count] of jobCounts) {
-      if (count > 1) {
-        throw new GitlabTargetError(
-          `job group '${id}' — the gitlab target cannot fuse steps into one job yet; remove the job hint or split the group`,
-          "LOWER_FAILED",
-        );
-      }
-    }
-  }
 
   // Compute stages from topological levels.
   const { stageMap, stages: baseStages } = computeStages(
@@ -150,12 +161,22 @@ export function lowerGitlab(graph: DefinitionGraph): GitlabTargetGraph {
   // defense-in-depth re-check inside the sandboxed agent job).
   const jobMentionMap = buildJobMentionMap(pipeline, stepsForJobs, jobIdMap);
 
-  const jobs = lowerSteps(
+  assertUniformGroupReachability(
+    pipeline.entries,
+    pipeline,
+    stepsForJobs,
+    (message) => {
+      throw new GitlabTargetError(message, "LOWER_FAILED");
+    },
+  );
+  const jobs = fuseGroupedJobs(
+    lowerSteps(stepsForJobs, jobIdMap, stageMap, jobRulesMap, jobMentionMap),
     stepsForJobs,
     jobIdMap,
-    stageMap,
-    jobRulesMap,
-    jobMentionMap,
+    {
+      beforeScript: pipeline.defaults?.beforeScript,
+      afterScript: pipeline.defaults?.afterScript,
+    },
   );
 
   // Spec 54 — append the protected apply stage when any __apply job exists.
@@ -568,8 +589,14 @@ function buildDepsByJob(
   const depsByJob = new Map<string, string[]>();
   for (const step of steps) {
     const jobId = jobIdMap.get(step.id) ?? step.id;
-    const deps = producerIds(step).map((id) => jobIdMap.get(id) ?? id);
-    depsByJob.set(jobId, deps);
+    // Group members share a job id: accumulate the union of external
+    // dependencies. Self-references are intra-group ordering edges, not
+    // job-level dependencies — including them would cycle computeLevel.
+    const deps = producerIds(step)
+      .map((id) => jobIdMap.get(id) ?? id)
+      .filter((id) => id !== jobId);
+    const existing = depsByJob.get(jobId) ?? [];
+    depsByJob.set(jobId, [...new Set([...existing, ...deps])]);
   }
   return depsByJob;
 }
