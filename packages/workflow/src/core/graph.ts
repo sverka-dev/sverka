@@ -162,6 +162,7 @@ export interface StepDefinition {
   readonly downstream?: DownstreamTrigger;
   readonly permissions?: StepPermissions;
   readonly compensation?: OperationDefinition;
+  readonly job?: string;
 }
 
 export type OperationDefinition =

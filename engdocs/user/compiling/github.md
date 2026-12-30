@@ -201,3 +201,58 @@ diagnostics (`error` in strict mode, `warning` otherwise).
 | `import.include`                     | `emulated`    |
 | `scheduling.delay`                   | `emulated`    |
 | `execution.background`               | `emulated`    |
+
+## Grouping steps into one job
+
+By default every step compiles to its own GitHub job — each paying its own
+checkout, toolchain setup, and dependency install. For check-style
+pipelines (one build, then a dozen fast linters) that means minutes of
+repeated bootstrap. Declare a shared `job` hint to fuse steps into one
+job:
+
+```ts
+import { Entry, Pipeline, Project, ShellStep } from "@sverka/workflow";
+
+// `ci` is the pipeline the steps belong to, `push()`/`changeRequest()`
+// the triggers — see the full example above.
+const build = new ShellStep(ci, "build", { command: "bun run build" });
+const lint = new ShellStep(ci, "lint", {
+  command: "bun run lint",
+  dependsOn: [build.node.id],
+  job: "verify",
+});
+const test = new ShellStep(ci, "test", {
+  command: "bun run test",
+  dependsOn: [build.node.id],
+  job: "verify",
+});
+```
+
+`lint` and `test` compile into a single `verify` job: one checkout, one
+dependency install, both commands as sequential run steps. Fused members
+run producers-before-consumers according to their dependency edges.
+
+Artifact passing inside a group is free: when producer and consumer share
+a job, the file is already on disk — no download step is emitted when the
+upload and download paths agree (the upload is kept for external
+consumers); when the paths differ the download stays, so the consumer
+finds the files where it expects them.
+
+Compile-time errors (fail loud, never a silent broken workflow):
+
+- matrix steps cannot share a job.
+- steps with agent or `exportOutput` operations cannot share a job.
+- value dependencies between members of one group are rejected — use
+  artifacts, or split the group.
+- pipeline-call steps cannot share a job — a reusable-workflow job cannot
+  carry sibling steps.
+- members diverging on `environment`, `permissions`, `if`, `services`,
+  `container`, `runsOn`, `timeoutMinutes`, or `concurrency` are rejected —
+  fusing them would silently apply one member's settings to all.
+- members reached by different entries are rejected — a fused job carries
+  one gate and cannot honor both.
+- groups whose external dependencies transitively depend on a member are
+  rejected — fusion would create circular `needs`.
+
+The hint affects compilation only; `sverka run` executes the graph the
+same way regardless.

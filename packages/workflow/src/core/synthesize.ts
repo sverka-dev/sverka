@@ -304,6 +304,7 @@ function collectStepOptionalFields(step: Step): Partial<StepDefinition> {
     ["delay", step.delay],
     ["permissions", step.permissions],
     ["compensation", step.compensation],
+    ["job", step.job],
   ];
   for (const [key, value] of fields) {
     if (value !== undefined) {

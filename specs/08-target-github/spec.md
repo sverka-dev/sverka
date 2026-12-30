@@ -19,7 +19,8 @@ and trigger mapping.
 - `analyze(graph)` → diagnostics via capability analysis
 - `lower(graph)` → GithubTargetGraph (intermediate representation)
 - `emit(targetGraph)` → GeneratedArtifact[] (YAML files)
-- One GitHub job per Step
+- One GitHub job per Step by default; steps carrying a shared `job` group
+  hint fuse into one job (sequential steps, single bootstrap)
 - Step dependencies → job `needs`
 - Runtime mode → `runs-on` (host → ubuntu-latest, container → container:)
 - Shell operations → job steps with `run:`
@@ -213,3 +214,39 @@ class GithubTargetError extends Error {
 16. `emit` produces valid YAML string
 17. Deterministic output (same graph → same YAML)
 18. Public API: all exports present, no any types
+
+## Job fusion (`job` group hint)
+
+Steps MAY declare a `job` group hint. Steps sharing a hint within one
+pipeline compile into ONE GitHub job:
+
+- Members run as sequential steps inside the job, ordered producers before
+  consumers by their internal dependency edges (topological).
+- The job emits checkout + toolchain bootstrap once; identical bootstrap
+  prefixes of later members are stripped.
+- Artifact imports satisfied by a producer inside the same job drop their
+  `download-artifact` step (the file is already on disk); uploads are kept
+  for external consumers.
+- `needs` of the fused job is the union of member needs minus
+  self-references.
+- The fusion is a post-pass over per-step lowering: each member is lowered
+  with the shared job id, so gate/mention/needs translation is unchanged.
+
+Restrictions (fail loud at compile time):
+
+- matrix steps cannot share a job.
+- agent and exportOutput operations cannot share a job (job-output wiring
+  assumes one step per job).
+- value dependencies between members of one group are rejected — a value
+  output cannot cross steps inside a single job; use artifacts or split
+  the group.
+
+Steps without the hint keep the one-job-per-step default. `sverka run`
+(local execution) is unaffected by the hint — it is a compile-time
+grouping directive only.
+Members must also agree on every job-level setting — `environment`,
+`permissions`, `if`, `services`, `container`, `runsOn`, `timeoutMinutes`,
+`concurrency` — and must be reached by the same entries; any divergence is
+a compile-time error rather than a silent collapse onto the first member.
+Fusion is a compile error when it would create circular `needs` through an
+external step.

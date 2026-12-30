@@ -38,6 +38,7 @@ import type {
 } from "./types.js";
 import { GithubTargetError } from "./errors.js";
 import { buildJobIdMap } from "../job-ids.js";
+import { assertUniformGroupReachability, fuseGroupedJobs } from "./fuse.js";
 import { wrapStdoutCaptureLine } from "../stdout-capture.js";
 import { compilerVersion } from "../internal/version.js";
 
@@ -125,17 +126,38 @@ function lowerSinglePipeline(
   const triggers = lowerTriggers(pipeline.entries, pipeline.inputs);
   const gateMap = buildJobGateMap(pipeline, reachableSteps, jobIdMap, false);
   const mentionMap = buildJobMentionMap(pipeline, reachableSteps, jobIdMap);
-  const jobs = lowerStepsWithCalls(reachableSteps, {
+  assertUniformGroupReachability(pipeline.entries, pipeline, reachableSteps);
+  const jobs = fuseGroupedJobs(
+    lowerStepsWithCalls(reachableSteps, {
+      jobIdMap,
+      pipelineId: pipeline.id,
+      pipelineMap: new Map([[pipeline.id, pipeline]]),
+      bootstrap: pipeline.bootstrap,
+      config,
+      gateMap,
+      mentionMap,
+    }),
+    reachableSteps,
     jobIdMap,
-    pipelineId: pipeline.id,
-    pipelineMap: new Map([[pipeline.id, pipeline]]),
-    bootstrap: pipeline.bootstrap,
-    config,
-    gateMap,
-    mentionMap,
-  });
+    bootstrapPrefixLen(pipeline.bootstrap, config),
+  );
 
   return assemblePipelineTarget(pipeline, triggers, jobs);
+}
+
+/** Number of leading bootstrap steps every job carries: checkout plus the
+ * configured setup steps, per the pipeline bootstrap level. Fusion strips
+ * exactly this prefix — never user-authored steps. */
+function bootstrapPrefixLen(
+  bootstrap: BootstrapLevel | undefined,
+  config?: GithubTargetConfig,
+): number {
+  const checkout = bootstrap !== "none" ? 1 : 0;
+  const setup =
+    bootstrap === undefined || bootstrap === "toolchain"
+      ? setupSteps(config).length
+      : 0;
+  return checkout + setup;
 }
 
 /**
@@ -265,15 +287,21 @@ function lowerPipelineInGraph(
   const mentionMap = hasEntries
     ? buildJobMentionMap(pipeline, reachableSteps, jobIdMap)
     : new Map<string, readonly string[]>();
-  const jobs = lowerStepsWithCalls(reachableSteps, {
+  assertUniformGroupReachability(pipeline.entries, pipeline, reachableSteps);
+  const jobs = fuseGroupedJobs(
+    lowerStepsWithCalls(reachableSteps, {
+      jobIdMap,
+      pipelineId: pipeline.id,
+      pipelineMap,
+      bootstrap: pipeline.bootstrap,
+      config,
+      gateMap,
+      mentionMap,
+    }),
+    reachableSteps,
     jobIdMap,
-    pipelineId: pipeline.id,
-    pipelineMap,
-    bootstrap: pipeline.bootstrap,
-    config,
-    gateMap,
-    mentionMap,
-  });
+    bootstrapPrefixLen(pipeline.bootstrap, config),
+  );
   return assemblePipelineTarget(pipeline, triggers, jobs);
 }
 

@@ -1,0 +1,291 @@
+import { describe, it, expect } from "vitest";
+import { parse } from "yaml";
+import {
+  Project,
+  Pipeline,
+  ShellStep,
+  PipelineCallStep,
+  Entry,
+  synthesize,
+} from "@sverka/workflow";
+import { compileGithub } from "../../index.js";
+
+interface YamlJob {
+  needs?: string | string[];
+  steps: {
+    name?: string;
+    uses?: string;
+    run?: string;
+    with?: Record<string, unknown>;
+  }[];
+}
+
+function compileJobs(graph: ReturnType<typeof synthesize>) {
+  const result = compileGithub(graph, {
+    setup: [
+      { name: "Setup Bun", uses: "oven-sh/setup-bun@v2" },
+      { name: "Install dependencies", run: "bun install" },
+    ],
+  });
+  return parse(result.artifacts[0]!.content) as {
+    jobs: Record<string, YamlJob>;
+  };
+}
+
+describe("compileGithub — job fusion (job group hint)", () => {
+  it("compiles steps sharing a job hint into one job", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", { command: "bun run build", job: "verify" });
+    new ShellStep(p, "lint", {
+      command: "bun run lint",
+      dependsOn: ["build"],
+      job: "verify",
+    });
+    new ShellStep(p, "test", {
+      command: "bun run test",
+      dependsOn: ["build"],
+      job: "verify",
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["lint", "test"],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    expect(Object.keys(yaml.jobs)).toEqual(["verify"]);
+  });
+
+  it("dedupes the bootstrap prefix inside the fused job", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", { command: "bun run build", job: "verify" });
+    new ShellStep(p, "lint", {
+      command: "bun run lint",
+      dependsOn: ["build"],
+      job: "verify",
+    });
+    new Entry(p, "on-push", { trigger: { kind: "push" }, roots: ["lint"] });
+    const yaml = compileJobs(synthesize(proj));
+    const steps = yaml.jobs["verify"]!.steps;
+    const checkouts = steps.filter(
+      (s) => s.uses === "actions/checkout@v7",
+    ).length;
+    const installs = steps.filter(
+      (s) => s.name === "Install dependencies",
+    ).length;
+    expect(checkouts).toBe(1);
+    expect(installs).toBe(1);
+    const runs = steps
+      .filter((s) => s.run && s.run !== "bun install")
+      .map((s) => s.run);
+    expect(runs).toEqual(["bun run build", "bun run lint"]);
+  });
+
+  it("orders fused members producers-before-consumers", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    // Declare consumer first — fusion must still run the producer first.
+    new ShellStep(p, "lint", {
+      command: "bun run lint",
+      dependsOn: ["build"],
+      job: "verify",
+    });
+    new ShellStep(p, "build", { command: "bun run build", job: "verify" });
+    new Entry(p, "on-push", { trigger: { kind: "push" }, roots: ["lint"] });
+    const yaml = compileJobs(synthesize(proj));
+    const runs = yaml.jobs["verify"]!.steps.filter(
+      (s) => s.run && s.run !== "bun install",
+    ).map((s) => s.run);
+    expect(runs).toEqual(["bun run build", "bun run lint"]);
+  });
+
+  it("keeps ungrouped steps as separate jobs and wires needs across the boundary", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", { command: "bun run build" });
+    new ShellStep(p, "lint", {
+      command: "bun run lint",
+      dependsOn: ["build"],
+      job: "verify",
+    });
+    new ShellStep(p, "test", {
+      command: "bun run test",
+      dependsOn: ["build"],
+      job: "verify",
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["lint", "test"],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    expect(Object.keys(yaml.jobs).sort()).toEqual(["build", "verify"]);
+    expect(yaml.jobs["verify"]!.needs).toEqual("build");
+  });
+
+  it("drops artifact downloads satisfied inside the fused job", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "pack", {
+      command: "npm pack",
+      outputs: { "pack.tgz": { type: "artifact", path: "pack.tgz" } },
+      job: "verify",
+    });
+    new ShellStep(p, "consume", {
+      command: "tar tzf pack.tgz",
+      dependsOn: ["pack"],
+      inputs: [
+        { kind: "step", step: "pack", output: "pack.tgz", type: "artifact" },
+      ],
+      job: "verify",
+    });
+    new Entry(p, "on-push", { trigger: { kind: "push" }, roots: ["consume"] });
+    const yaml = compileJobs(synthesize(proj));
+    const steps = yaml.jobs["verify"]!.steps;
+    expect(
+      steps.some((s) => s.uses?.startsWith("actions/download-artifact@")),
+    ).toBe(false);
+    // Upload is kept — external consumers may still need the artifact.
+    expect(
+      steps.some((s) => s.uses?.startsWith("actions/upload-artifact@")),
+    ).toBe(true);
+  });
+
+  it("rejects value dependencies inside a group", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "producer", {
+      command: "echo hi",
+      outputs: { x: { type: "string" } },
+      job: "verify",
+    });
+    new ShellStep(p, "consumer", {
+      command: "echo ${x}",
+      dependsOn: ["producer"],
+      inputs: [{ kind: "step", step: "producer", output: "x", type: "string" }],
+      job: "verify",
+    });
+    new Entry(p, "on-push", { trigger: { kind: "push" }, roots: ["consumer"] });
+    expect(() => compileJobs(synthesize(proj))).toThrow(/cannot share a job/);
+  });
+
+  it("rejects matrix steps inside a group", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", { command: "bun run build", job: "verify" });
+    new ShellStep(p, "test", {
+      command: "bun run test",
+      dependsOn: ["build"],
+      job: "verify",
+      matrix: {
+        dimensions: { os: ["ubuntu-latest", "macos-latest"] },
+      } as never,
+    });
+    new Entry(p, "on-push", { trigger: { kind: "push" }, roots: ["test"] });
+    expect(() => compileJobs(synthesize(proj))).toThrow(
+      /cannot share a job|matrix/,
+    );
+  });
+});
+
+describe("compileGithub — job fusion safety", () => {
+  it("rejects groups whose members carry different environments", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "check", { command: "echo ok", job: "verify" });
+    new ShellStep(p, "deploy", {
+      command: "echo deploy",
+      dependsOn: ["check"],
+      job: "verify",
+      environment: { name: "production" } as never,
+    });
+    new Entry(p, "on-push", { trigger: { kind: "push" }, roots: ["deploy"] });
+    expect(() => compileJobs(synthesize(proj))).toThrow(
+      /disagree on 'environment'/,
+    );
+  });
+
+  it("rejects pipeline-call steps inside a group", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    const callee = new Pipeline(proj, "callee");
+    new ShellStep(callee, "inner", { command: "echo hi" });
+    new ShellStep(p, "build", { command: "bun run build", job: "verify" });
+    new PipelineCallStep(p, "invoke", {
+      callee: callee.node.id,
+      job: "verify",
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["build", "invoke"],
+    });
+    expect(() => compileJobs(synthesize(proj))).toThrow(/pipeline call/);
+  });
+
+  it("rejects groups whose members are reached by different entries", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", { command: "bun run build", job: "verify" });
+    new ShellStep(p, "lint", { command: "bun run lint", job: "verify" });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["build"],
+    });
+    new Entry(p, "on-pr", {
+      trigger: { kind: "changeRequest" },
+      roots: ["build", "lint"],
+    });
+    expect(() => compileJobs(synthesize(proj))).toThrow(
+      /reached by different entries/,
+    );
+  });
+
+  it("sanitizes freeform group hints into valid job ids", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", { command: "bun run build", job: "my group!" });
+    new ShellStep(p, "lint", { command: "bun run lint", job: "my group!" });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["lint"],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    expect(Object.keys(yaml.jobs)).toEqual(["my-group-"]);
+  });
+
+  it("keeps identical authored commands in every member", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "lint", { command: "bun run lint", job: "verify" });
+    new ShellStep(p, "lint2", {
+      command: "bun run lint",
+      dependsOn: ["lint"],
+      job: "verify",
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["lint2"],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    const runs = yaml.jobs["verify"]!.steps.filter(
+      (s) => s.run === "bun run lint",
+    ).length;
+    expect(runs).toBe(2);
+  });
+
+  it("rejects groups that would create circular needs", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "a", { command: "echo a", job: "verify" });
+    new ShellStep(p, "b", { command: "echo b", dependsOn: ["a"] });
+    new ShellStep(p, "c", {
+      command: "echo c",
+      dependsOn: ["b"],
+      job: "verify",
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["c"],
+    });
+    expect(() => compileJobs(synthesize(proj))).toThrow(/circular needs/);
+  });
+});

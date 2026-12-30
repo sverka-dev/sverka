@@ -281,6 +281,10 @@ export interface StepProps {
   readonly delay?: string;
   readonly permissions?: StepPermissions;
   readonly compensation?: OperationDefinition;
+  /** Group hint for compiled CI targets: steps sharing a job name compile
+   * into one CI job (sequential steps, single bootstrap) instead of the
+   * default one-job-per-step. Local `sverka run` is unaffected. */
+  readonly job?: string;
 }
 
 const OPTIONAL_STEP_PROPS = [
@@ -303,6 +307,7 @@ const OPTIONAL_STEP_PROPS = [
   "concurrency",
   "permissions",
   "compensation",
+  "job",
 ] as const;
 
 const KNOWN_STEP_PROPS: ReadonlySet<string> = new Set([
@@ -395,6 +400,7 @@ export abstract class Step extends Construct {
   readonly delay?: string;
   readonly permissions?: StepPermissions;
   readonly compensation?: OperationDefinition;
+  readonly job?: string;
 
   constructor(scope: Pipeline, id: string, props: StepProps) {
     if (!isPipeline(scope)) {
