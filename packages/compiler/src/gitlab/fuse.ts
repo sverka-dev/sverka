@@ -274,6 +274,9 @@ function mergeMembers(
     script,
     needs,
     ...(artifacts !== undefined ? { artifacts } : {}),
+    ...(ordered.some((m) => m.beforeScript !== undefined)
+      ? { beforeScript: [] }
+      : {}),
     ...(afterScript.length > 0 ? { afterScript } : {}),
     ...(Object.keys(variables).length > 0 ? { variables } : {}),
   };

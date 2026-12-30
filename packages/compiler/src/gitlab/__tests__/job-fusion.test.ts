@@ -119,4 +119,42 @@ describe("compileGitlab — job fusion (job group hint)", () => {
       /reached by different entries/,
     );
   });
+  it("emits an empty beforeScript when members declare setup, overriding pipeline defaults", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", {
+      command: "bun run build",
+      job: "verify",
+      beforeScript: ["echo setup-a"],
+    });
+    new ShellStep(p, "lint", {
+      command: "bun run lint",
+      job: "verify",
+      beforeScript: ["echo setup-b"],
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["build", "lint"],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    const job = yaml.jobs["verify"]! as Record<string, unknown>;
+    expect(job["before_script"]).toEqual([]);
+    expect(job["script"]).toContain("echo setup-a");
+    expect(job["script"]).toContain("echo setup-b");
+  });
+
+  it("keeps the pipeline default hook when no member declares beforeScript", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", { command: "bun run build", job: "verify" });
+    new ShellStep(p, "lint", { command: "bun run lint", job: "verify" });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["build", "lint"],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    expect(
+      (yaml.jobs["verify"]! as Record<string, unknown>)["before_script"],
+    ).toBeUndefined();
+  });
 });

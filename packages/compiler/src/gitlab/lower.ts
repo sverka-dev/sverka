@@ -113,9 +113,16 @@ export function lowerGitlab(graph: DefinitionGraph): GitlabTargetGraph {
   // Pipeline-call expansion removes call steps — validate their group
   // hints first, or a grouped call would silently compile as separate
   // jobs instead of failing loud.
+  const hintCounts = new Map<string, number>();
+  for (const step of reachableSteps) {
+    if (step.job !== undefined) {
+      hintCounts.set(step.job, (hintCounts.get(step.job) ?? 0) + 1);
+    }
+  }
   for (const step of reachableSteps) {
     if (
       step.job !== undefined &&
+      (hintCounts.get(step.job) ?? 0) > 1 &&
       (step.call !== undefined ||
         step.childPipeline !== undefined ||
         step.downstream !== undefined)
