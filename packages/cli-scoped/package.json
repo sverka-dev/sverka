@@ -1,0 +1,37 @@
+{
+  "name": "@sverka/cli",
+  "version": "0.2.49",
+  "description": "Scoped alias for the sverka CLI \u2014 identical binary, kept for @sverka/* namespace consumers",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.mjs",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "bin": {
+    "sverka": "dist/bin.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "sverka": "workspace:*"
+  },
+  "devDependencies": {
+    "tsdown": "^0.23.1",
+    "typescript": "^6.0.3",
+    "vitest": "^5.0.5"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run --passWithNoTests",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit"
+  }
+}
