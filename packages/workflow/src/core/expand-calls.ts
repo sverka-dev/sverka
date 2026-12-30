@@ -23,6 +23,7 @@ import type {
   Condition,
 } from "../cdk/index.js";
 import { resolveStepId } from "./validate.js";
+import { SynthesisError } from "./errors.js";
 
 /**
  * Expand all pipeline-call steps in the given step list into inline callee
@@ -259,6 +260,17 @@ function rewriteInternalRefs(
   // pipelines into one job. Namespaced members of one callee expansion
   // share the call step's entry reachability, so groups stay uniform
   // by construction.
+  if (
+    step.job !== undefined &&
+    newId !== step.id &&
+    step.job.includes("/")
+  ) {
+    throw new SynthesisError(
+      "INVALID_JOB_GROUP",
+      `step '${step.id}' job group '${step.job}' contains '/' — the separator is reserved for call-path namespacing; pick a hint without slashes`,
+      step.id,
+    );
+  }
   const namespacedJob =
     step.job !== undefined && newId !== step.id
       ? `${newId.split("/").slice(0, -1).join("/")}/${step.job}`

@@ -138,10 +138,13 @@ export function lowerGitlab(graph: DefinitionGraph): GitlabTargetGraph {
   // groups need no validation here — expansion namespaces their job hints
   // per call path, so their members share the call step's reachability
   // uniformly by construction.
+  // Component steps never become jobs — they lower to include entries —
+  // so their hints cannot form a fusion group and must not participate
+  // in reachability validation.
   assertUniformGroupReachability(
     pipeline.entries,
     pipeline,
-    reachableSteps,
+    reachableSteps.filter((s) => s.component === undefined),
     (message) => {
       throw new GitlabTargetError(message, "LOWER_FAILED");
     },
