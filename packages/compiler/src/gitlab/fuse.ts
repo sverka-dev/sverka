@@ -54,53 +54,69 @@ function validateGroupedSteps(steps: readonly StepDefinition[]): void {
   }
   for (const [group, members] of groups) {
     if (members.length < 2) continue;
-    const memberIds = new Set(members.map((m) => m.id));
     for (const member of members) {
-      if (member.matrix !== undefined) {
-        throw new GitlabTargetError(
-          `step '${member.id}' in job group '${group}' uses matrix — matrix steps cannot share a job`,
-          "LOWER_FAILED",
-        );
-      }
-      if (member.call !== undefined) {
-        throw new GitlabTargetError(
-          `step '${member.id}' in job group '${group}' is a pipeline call — a trigger job cannot carry sibling script lines; split the group`,
-          "LOWER_FAILED",
-        );
-      }
-      for (const op of member.operations) {
-        if (op.kind === "agent" || op.kind === "exportOutput") {
-          throw new GitlabTargetError(
-            `step '${member.id}' in job group '${group}' uses ${op.kind} operations — these cannot share a job yet; split the group`,
-            "LOWER_FAILED",
-          );
-        }
-      }
-      if (member.condition !== undefined) {
-        throw new GitlabTargetError(
-          `step '${member.id}' in job group '${group}' uses a condition — inside one job it cannot gate individual script lines; split the group`,
-          "LOWER_FAILED",
-        );
-      }
-      for (const dep of member.dependencies) {
-        if (dep.kind === "value" && memberIds.has(dep.producer)) {
-          throw new GitlabTargetError(
-            `step '${member.id}' in job group '${group}' has a value dependency on group member '${dep.producer}' — value outputs cannot cross steps inside one job; use artifacts or split the group`,
-            "LOWER_FAILED",
-          );
-        }
-        if (!memberIds.has(dep.producer)) {
-          const reaching = transitiveProducers(dep.producer, steps);
-          const hit = [...reaching].find((id) => memberIds.has(id));
-          if (hit !== undefined) {
-            throw new GitlabTargetError(
-              `step '${member.id}' in job group '${group}' depends on '${dep.producer}', which transitively depends on group member '${hit}' — fusion would create a circular needs; split the group`,
-              "LOWER_FAILED",
-            );
-          }
-        }
-      }
+      validateMember(group, member, new Set(members.map((m) => m.id)), steps);
     }
+  }
+}
+
+function fail(message: string): never {
+  throw new GitlabTargetError(message, "LOWER_FAILED");
+}
+
+function validateMember(
+  group: string,
+  member: StepDefinition,
+  memberIds: ReadonlySet<string>,
+  steps: readonly StepDefinition[],
+): void {
+  if (member.matrix !== undefined) {
+    fail(
+      `step '${member.id}' in job group '${group}' uses matrix — matrix steps cannot share a job`,
+    );
+  }
+  if (member.call !== undefined) {
+    fail(
+      `step '${member.id}' in job group '${group}' is a pipeline call — a trigger job cannot carry sibling script lines; split the group`,
+    );
+  }
+  if (member.condition !== undefined) {
+    fail(
+      `step '${member.id}' in job group '${group}' uses a condition — inside one job it cannot gate individual script lines; split the group`,
+    );
+  }
+  for (const op of member.operations) {
+    if (op.kind === "agent" || op.kind === "exportOutput") {
+      fail(
+        `step '${member.id}' in job group '${group}' uses ${op.kind} operations — these cannot share a job yet; split the group`,
+      );
+    }
+  }
+  for (const dep of member.dependencies) {
+    validateDependency(group, member, dep, memberIds, steps);
+  }
+}
+
+function validateDependency(
+  group: string,
+  member: StepDefinition,
+  dep: StepDefinition["dependencies"][number],
+  memberIds: ReadonlySet<string>,
+  steps: readonly StepDefinition[],
+): void {
+  if (dep.kind === "value" && memberIds.has(dep.producer)) {
+    fail(
+      `step '${member.id}' in job group '${group}' has a value dependency on group member '${dep.producer}' — value outputs cannot cross steps inside one job; use artifacts or split the group`,
+    );
+  }
+  if (memberIds.has(dep.producer)) return;
+  const hit = [...transitiveProducers(dep.producer, steps)].find((id) =>
+    memberIds.has(id),
+  );
+  if (hit !== undefined) {
+    fail(
+      `step '${member.id}' in job group '${group}' depends on '${dep.producer}', which transitively depends on group member '${hit}' — fusion would create a circular needs; split the group`,
+    );
   }
 }
 
