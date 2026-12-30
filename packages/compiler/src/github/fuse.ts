@@ -87,11 +87,40 @@ function validateGroupedSteps(steps: readonly StepDefinition[]): void {
   }
 }
 
+/** Job-level properties a fusion would silently collapse onto the first
+ * member. Any divergence is a compile error: keeping the first member's
+ * value can drop a protection (an environment approval gate, a restrictive
+ * `if`, least-privilege permissions) the later member relied on. */
+const FUSION_CRITICAL_PROPS = [
+  "environment",
+  "permissions",
+  "if",
+  "services",
+  "container",
+  "runsOn",
+] as const;
+
+function assertMergeable(members: readonly GithubJob[]): void {
+  const first = members[0]!;
+  for (const prop of FUSION_CRITICAL_PROPS) {
+    const reference = JSON.stringify(first[prop] ?? null);
+    for (const member of members.slice(1)) {
+      if (JSON.stringify(member[prop] ?? null) !== reference) {
+        throw new GithubTargetError(
+          `job group '${first.id}' members disagree on '${prop}' — fusing them would silently apply one member's ${prop} to all; split the group or align the members`,
+          "UNSUPPORTED_FEATURE",
+        );
+      }
+    }
+  }
+}
+
 function mergeMembers(
   members: readonly GithubJob[],
   steps: readonly StepDefinition[],
   jobIdMap: ReadonlyMap<string, string>,
 ): GithubJob {
+  assertMergeable(members);
   const ordered = topoOrder(members, steps, jobIdMap);
   const first = ordered[0]!;
 

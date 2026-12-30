@@ -185,3 +185,19 @@ describe("compileGithub — job fusion (job group hint)", () => {
     );
   });
 });
+
+describe("compileGithub — job fusion safety", () => {
+  it("rejects groups whose members carry different environments", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "check", { command: "echo ok", job: "verify" });
+    new ShellStep(p, "deploy", {
+      command: "echo deploy",
+      dependsOn: ["check"],
+      job: "verify",
+      environment: { name: "production" } as never,
+    });
+    new Entry(p, "on-push", { trigger: { kind: "push" }, roots: ["deploy"] });
+    expect(() => compileJobs(synthesize(proj))).toThrow(/disagree on 'environment'/);
+  });
+});
