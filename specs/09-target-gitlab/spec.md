@@ -223,3 +223,10 @@ implicit.
 Divergence on `environment`, `image`, `services`, `rules`, or `cache`
 between members is a compile-time error, as are matrix steps, agent or
 exportOutput operations, and intra-group value dependencies.
+
+Members must be reached by the same entries (the fused job carries one
+rule set) and agree on every job-level field — divergence is a
+compile-time error. Members with a working directory or a condition are
+rejected, as are conflicting variable values. Hooks interleave per
+member in topological order; `after_script` lines collect at the end.
+Artifact specs merge with a paths union.

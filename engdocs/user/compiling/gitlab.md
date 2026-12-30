@@ -150,6 +150,15 @@ fuse into one GitLab job with a concatenated `script` (producers before
 consumers), one `needs` union, and one stage. Since members share a
 workspace, artifact passing inside the group is free. Divergence on
 `environment`, `image`, `services`, `rules`, or `cache` fails the compile
-— split the group or align the members. See
+— split the group or align the members. Members must be reached by the same entries — a fused job carries one
+rule set, so divergent reachability is a compile error — and must agree
+on `environment`, `image`, `services`, `rules`, `cache`, and every other
+job-level setting. Members using a working directory or a condition are
+rejected: inside one job neither can scope itself to the member's own
+commands. Conflicting variable values across members are likewise a
+compile error. Each member's `before_script` interleaves with its own
+commands in topological order; `after_script` lines collect at the end.
+
+See
 [GitHub — grouping steps](./github.md#grouping-steps-into-one-job) for the
 authoring example.

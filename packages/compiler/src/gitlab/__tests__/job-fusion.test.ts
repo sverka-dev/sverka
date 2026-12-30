@@ -79,6 +79,11 @@ describe("compileGitlab — job fusion (job group hint)", () => {
     new Entry(p, "on-push", { trigger: push(), roots: ["lint"] });
     const yaml = compileJobs(synthesize(proj));
     expect(Object.keys(yaml.jobs).sort()).toEqual(["build", "verify"]);
+    // The fused consumer keeps its dependency edge on the external job.
+    const verify = (yaml.jobs as Record<string, { needs?: unknown }>)[
+      "verify"
+    ]!;
+    expect(JSON.stringify(verify.needs)).toContain("build");
   });
 
   it("rejects groups whose members carry different environments", () => {

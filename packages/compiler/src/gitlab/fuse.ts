@@ -84,6 +84,11 @@ function validateMember(
       `step '${member.id}' in job group '${group}' is a pipeline call — a trigger job cannot carry sibling script lines; split the group`,
     );
   }
+  if (member.runtime?.workingDir !== undefined) {
+    fail(
+      `step '${member.id}' in job group '${group}' sets a working directory — inside one job a leading cd leaks into the next member's commands; split the group`,
+    );
+  }
   if (member.condition !== undefined) {
     fail(
       `step '${member.id}' in job group '${group}' uses a condition — inside one job it cannot gate individual script lines; split the group`,
@@ -222,15 +227,33 @@ function mergeMembers(
   const ordered = topoOrder(members, steps, jobIdMap);
   const first = ordered[0]!;
 
-  const script = ordered.flatMap((m) => [...m.script]);
-  const beforeScript = ordered.flatMap((m) => [...(m.beforeScript ?? [])]);
+  // Hooks interleave per member: a consumer's setup may read files its
+  // producer writes, so concatenating every beforeScript up front would
+  // run it before those files exist. Each member contributes its own
+  // before+script block in topological order; afterScripts (cleanup)
+  // collect at the very end.
+  const script = ordered.flatMap((m) => [
+    ...(m.beforeScript ?? []),
+    ...m.script,
+  ]);
   const afterScript = ordered.flatMap((m) => [...(m.afterScript ?? [])]);
   const needs = [
     ...new Set(ordered.flatMap((m) => m.needs).filter((n) => n !== first.id)),
   ];
   const variables: Record<string, string> = {};
+  const varSource = new Map<string, string>();
   for (const member of ordered) {
-    Object.assign(variables, member.variables);
+    for (const [key, value] of Object.entries(member.variables ?? {})) {
+      const existing = varSource.get(key);
+      if (existing !== undefined && variables[key] !== value) {
+        throw new GitlabTargetError(
+          `job group '${first.id}' members set '${key}' to conflicting values — one job carries one environment; split the group or align the members`,
+          "LOWER_FAILED",
+        );
+      }
+      varSource.set(key, member.id);
+      variables[key] = value;
+    }
   }
 
   const artifacts = mergeArtifacts(ordered, first.id);
@@ -240,7 +263,6 @@ function mergeMembers(
     script,
     needs,
     ...(artifacts !== undefined ? { artifacts } : {}),
-    ...(beforeScript.length > 0 ? { beforeScript } : {}),
     ...(afterScript.length > 0 ? { afterScript } : {}),
     ...(Object.keys(variables).length > 0 ? { variables } : {}),
   };
