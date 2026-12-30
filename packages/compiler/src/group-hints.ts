@@ -19,6 +19,16 @@ export function assertUniformGroupReachability(
     groups.set(step.job, list);
   }
   if (groups.size === 0) return;
+  // '/' is reserved for call-path namespacing during pipeline-call
+  // expansion: a user hint containing it could collide with a namespaced
+  // callee hint and fuse steps across a call boundary.
+  for (const group of groups.keys()) {
+    if (group.includes("/")) {
+      fail(
+        `job group '${group}' contains '/' — the separator is reserved for call-path namespacing during pipeline-call expansion; pick a hint without slashes`,
+      );
+    }
+  }
   const reachCache = new Map(
     entries.map((e) => [e.id, reachableStepIds(e.roots, pipeline)]),
   );
