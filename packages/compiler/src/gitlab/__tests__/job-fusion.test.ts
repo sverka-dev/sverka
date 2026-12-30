@@ -3,6 +3,7 @@ import {
   Project,
   Pipeline,
   ShellStep,
+  PipelineCallStep,
   Entry,
   push,
   synthesize,
@@ -262,5 +263,45 @@ describe("compileGitlab — job fusion (job group hint)", () => {
     });
     const yaml = compileJobs(synthesize(proj));
     expect(yaml.jobs["verify"]!.script).toHaveLength(depth);
+  });
+  it("fuses callee-internal groups per call path after expansion", () => {
+    const proj = new Project("test");
+    const deploy = new Pipeline(proj, "deploy");
+    new ShellStep(deploy, "apply", { command: "apply", job: "verify" });
+    new ShellStep(deploy, "check", {
+      command: "check",
+      dependsOn: ["apply"],
+      job: "verify",
+    });
+    const ci = new Pipeline(proj, "ci");
+    new PipelineCallStep(ci, "deploy-staging", { callee: "deploy" });
+    new Entry(ci, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["deploy-staging"],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    // callee members fuse into one namespaced job — no divergent-entry
+    // rejection, no fusion across the call boundary
+    const job = yaml.jobs["ci-deploy-staging-verify"] as
+      Record<string, unknown> | undefined;
+    expect(job).toBeDefined();
+    expect(job!["script"]).toEqual(["apply", "check"]);
+  });
+  it("rejects group hints containing a slash", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", {
+      command: "bun run build",
+      job: "ci/deploy-staging/verify",
+    });
+    new ShellStep(p, "lint", {
+      command: "bun run lint",
+      job: "ci/deploy-staging/verify",
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["build", "lint"],
+    });
+    expect(() => compileJobs(synthesize(proj))).toThrow(/reserved/);
   });
 });

@@ -133,6 +133,22 @@ export function lowerGitlab(graph: DefinitionGraph): GitlabTargetGraph {
       );
     }
   }
+  // Reachability validation runs in the original step universe: entries
+  // and their closures are defined over pre-expansion steps. Callee-internal
+  // groups need no validation here — expansion namespaces their job hints
+  // per call path, so their members share the call step's reachability
+  // uniformly by construction.
+  // Component steps never become jobs — they lower to include entries —
+  // so their hints cannot form a fusion group and must not participate
+  // in reachability validation.
+  assertUniformGroupReachability(
+    pipeline.entries,
+    pipeline,
+    reachableSteps.filter((s) => s.component === undefined),
+    (message) => {
+      throw new GitlabTargetError(message, "LOWER_FAILED");
+    },
+  );
   const expandedSteps = expandPipelineCalls(graph, reachableSteps);
 
   // Collect component includes (F-32). Component steps become include entries,
@@ -161,14 +177,6 @@ export function lowerGitlab(graph: DefinitionGraph): GitlabTargetGraph {
   // defense-in-depth re-check inside the sandboxed agent job).
   const jobMentionMap = buildJobMentionMap(pipeline, stepsForJobs, jobIdMap);
 
-  assertUniformGroupReachability(
-    pipeline.entries,
-    pipeline,
-    stepsForJobs,
-    (message) => {
-      throw new GitlabTargetError(message, "LOWER_FAILED");
-    },
-  );
   const jobs = fuseGroupedJobs(
     lowerSteps(stepsForJobs, jobIdMap, stageMap, jobRulesMap, jobMentionMap),
     stepsForJobs,
