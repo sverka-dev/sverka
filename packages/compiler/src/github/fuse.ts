@@ -179,11 +179,12 @@ export function assertUniformGroupReachability(
   for (const [group, members] of groups) {
     if (members.length < 2) continue;
     const sets = members.map((m) =>
-      entries
-        .filter((e) => reachCache.get(e.id)?.has(m.id))
-        .map((e) => e.id)
-        .sort((x, y) => x.localeCompare(y))
-        .join(","),
+      JSON.stringify(
+        entries
+          .filter((e) => reachCache.get(e.id)?.has(m.id))
+          .map((e) => e.id)
+          .sort((x, y) => x.localeCompare(y)),
+      ),
     );
     if (new Set(sets).size > 1) {
       throw new GithubTargetError(

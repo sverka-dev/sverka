@@ -55,5 +55,8 @@ function sanitizeJobId(hint: string): string {
   let out = hint.replace(/[^A-Za-z0-9_-]/g, "-");
   if (out.length === 0) out = "group";
   if (!/^[A-Za-z_]/.test(out)) out = `_${out}`;
+  // `__proto__` is a valid CI job id syntactically but a live object key
+  // hazard for emitters that collect jobs on plain objects — mangle it.
+  if (out === "__proto__") out = "_proto_";
   return out;
 }
