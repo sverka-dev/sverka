@@ -3,6 +3,7 @@ import {
   Project,
   Pipeline,
   ShellStep,
+  PipelineCallStep,
   Entry,
   push,
   synthesize,
@@ -243,5 +244,29 @@ describe("compileGitlab — job fusion (job group hint)", () => {
     // empty override or the default would run commands they rejected
     expect(job["before_script"]).toEqual([]);
     expect(job["script"]).toEqual(["npm run build", "npm test"]);
+  });
+  it("fuses callee-internal groups per call path after expansion", () => {
+    const proj = new Project("test");
+    const deploy = new Pipeline(proj, "deploy");
+    new ShellStep(deploy, "apply", { command: "apply", job: "verify" });
+    new ShellStep(deploy, "check", {
+      command: "check",
+      dependsOn: ["apply"],
+      job: "verify",
+    });
+    const ci = new Pipeline(proj, "ci");
+    new PipelineCallStep(ci, "deploy-staging", { callee: "deploy" });
+    new Entry(ci, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["deploy-staging"],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    // callee members fuse into one namespaced job — no divergent-entry
+    // rejection, no fusion across the call boundary
+    const job = yaml.jobs["ci-deploy-staging-verify"] as
+      | Record<string, unknown>
+      | undefined;
+    expect(job).toBeDefined();
+    expect(job!["script"]).toEqual(["apply", "check"]);
   });
 });

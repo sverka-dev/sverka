@@ -162,6 +162,12 @@ compile error, as are pipeline calls, artifact-property mismatches, and
 circular `needs` through external steps. Each member's `before_script` interleaves with its own
 commands in topological order; `after_script` lines collect at the end.
 
+Groups never span a pipeline-call boundary: when a reusable pipeline is
+inlined, its members' hints namespace with the call path
+(`ci/deploy-staging/verify`), so a callee-internal group fuses only with
+members from the same call site, never with caller steps that happen to
+share the bare hint.
+
 See
 [GitHub — grouping steps](./github.md#grouping-steps-into-one-job) for the
 authoring example.

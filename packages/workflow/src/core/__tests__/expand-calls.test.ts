@@ -219,4 +219,37 @@ describe("expandPipelineCalls", () => {
     expect(op?.kind).toBe("shell");
     expect(op?.kind === "shell" ? op.command : undefined).toBe(`${nested}x`);
   }, 10_000);
+  it("namespaces the job-group hint with the call path", () => {
+    const proj = new Project("myproj");
+    const deploy = new Pipeline(proj, "deploy");
+    new ShellStep(deploy, "apply", { command: "apply", job: "verify" });
+    new ShellStep(deploy, "check", {
+      command: "check",
+      dependsOn: ["apply"],
+      job: "verify",
+    });
+    const ci = new Pipeline(proj, "ci");
+    new ShellStep(ci, "build", { command: "make build", job: "verify" });
+    new PipelineCallStep(ci, "deploy-staging", {
+      callee: "deploy",
+      dependsOn: ["build"],
+    });
+
+    const graph = synthesize(proj);
+    const ciPipeline = graph.project.pipelines.find((p) => p.id === "ci")!;
+    const expanded = expandPipelineCalls(graph, ciPipeline.steps);
+
+    const callerStep = expanded.find((s) => s.id === "ci/build")!;
+    const calleeApply = expanded.find(
+      (s) => s.id === "ci/deploy-staging/apply",
+    )!;
+    const calleeCheck = expanded.find(
+      (s) => s.id === "ci/deploy-staging/check",
+    )!;
+    // caller keeps its plain hint; callee hints carry the call-path
+    // namespace so the groups can never fuse across the call boundary
+    expect(callerStep.job).toBe("verify");
+    expect(calleeApply.job).toBe("ci/deploy-staging/verify");
+    expect(calleeCheck.job).toBe("ci/deploy-staging/verify");
+  });
 });
