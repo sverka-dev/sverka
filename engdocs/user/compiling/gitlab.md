@@ -152,8 +152,10 @@ workspace, artifact passing inside the group is free. Divergence on
 `environment`, `image`, `services`, `rules`, or `cache` fails the compile
 — split the group or align the members. Members must be reached by the same entries — a fused job carries one
 rule set, so divergent reachability is a compile error — and must agree
-on `environment`, `image`, `services`, `rules`, `cache`, and every other
-job-level setting. Members using a working directory or a condition are
+on the non-mergeable job-level settings (`environment`, `image`,
+`services`, `rules`, `cache`, `timeout`, and the rest). Artifact paths
+union across members, and variables merge when their values do not
+conflict. Members using a working directory or a condition are
 rejected: inside one job neither can scope itself to the member's own
 commands. Conflicting variable values across members are likewise a
 compile error, as are pipeline calls, artifact-property mismatches, and

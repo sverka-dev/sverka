@@ -186,6 +186,18 @@ function assertMergeable(members: readonly GitlabJob[]): void {
   }
 }
 
+function sortKeysDeep(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeysDeep);
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => [k, sortKeysDeep(v)]),
+    );
+  }
+  return value;
+}
+
 /** Artifact specs merge across members: paths union. Any divergence in
  * the non-path properties (reports, expireIn, access, when) is a compile
  * error — picking one member's spec would silently drop another's. */
@@ -197,17 +209,15 @@ function mergeArtifacts(
     .map((m) => m.artifacts)
     .filter((a): a is NonNullable<typeof a> => a !== undefined);
   if (specs.length === 0) return undefined;
-  const reference = JSON.stringify(
-    specs.map(({ paths: _paths, ...rest }) => rest),
-  );
-  const first = JSON.stringify(
-    (() => {
-      const { paths: _paths, ...rest } = specs[0]!;
-      return rest;
-    })(),
-  );
-  for (const specJson of JSON.parse(reference) as unknown[]) {
-    if (JSON.stringify(specJson) !== first) {
+  const stable = (value: unknown): string =>
+    JSON.stringify(sortKeysDeep(value));
+  const stripPaths = (spec: NonNullable<GitlabJob["artifacts"]>) => {
+    const { paths: _paths, ...rest } = spec;
+    return rest;
+  };
+  const first = stable(stripPaths(specs[0]!));
+  for (const spec of specs) {
+    if (stable(stripPaths(spec)) !== first) {
       throw new GitlabTargetError(
         `job group '${groupId}' members disagree on artifact properties — fusing them would silently drop one member's reports/expiry; split the group or align the members`,
         "LOWER_FAILED",
