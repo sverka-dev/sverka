@@ -17,7 +17,11 @@ This installs the `sverka` command globally.
 The scoped alias `@sverka/cli` installs the identical binary — it exists
 for consumers standardizing on the `@sverka/*` namespace. Both packages
 publish in lockstep from the same release pipeline; install whichever
-name fits your convention, not both.
+name fits your convention, not both:
+
+```sh
+bun add -g @sverka/cli   # identical binary, scoped name
+```
 
 ## Add the SDK to your project
 
