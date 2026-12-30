@@ -244,3 +244,9 @@ Restrictions (fail loud at compile time):
 Steps without the hint keep the one-job-per-step default. `sverka run`
 (local execution) is unaffected by the hint — it is a compile-time
 grouping directive only.
+Members must also agree on every job-level setting — `environment`,
+`permissions`, `if`, `services`, `container`, `runsOn`, `timeoutMinutes`,
+`concurrency` — and must be reached by the same entries; any divergence is
+a compile-time error rather than a silent collapse onto the first member.
+Fusion is a compile error when it would create circular `needs` through an
+external step.

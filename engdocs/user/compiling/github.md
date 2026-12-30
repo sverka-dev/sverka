@@ -233,8 +233,10 @@ dependency install, both commands as sequential run steps. Fused members
 run producers-before-consumers according to their dependency edges.
 
 Artifact passing inside a group is free: when producer and consumer share
-a job, the file is already on disk — no download step is emitted (the
-upload is kept for external consumers).
+a job, the file is already on disk — no download step is emitted when the
+upload and download paths agree (the upload is kept for external
+consumers); when the paths differ the download stays, so the consumer
+finds the files where it expects them.
 
 Compile-time errors (fail loud, never a silent broken workflow):
 
@@ -242,6 +244,15 @@ Compile-time errors (fail loud, never a silent broken workflow):
 - steps with agent or `exportOutput` operations cannot share a job.
 - value dependencies between members of one group are rejected — use
   artifacts, or split the group.
+- pipeline-call steps cannot share a job — a reusable-workflow job cannot
+  carry sibling steps.
+- members diverging on `environment`, `permissions`, `if`, `services`,
+  `container`, `runsOn`, `timeoutMinutes`, or `concurrency` are rejected —
+  fusing them would silently apply one member's settings to all.
+- members reached by different entries are rejected — a fused job carries
+  one gate and cannot honor both.
+- groups whose external dependencies transitively depend on a member are
+  rejected — fusion would create circular `needs`.
 
 The hint affects compilation only; `sverka run` executes the graph the
 same way regardless.

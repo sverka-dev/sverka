@@ -139,9 +139,25 @@ function lowerSinglePipeline(
     }),
     reachableSteps,
     jobIdMap,
+    bootstrapPrefixLen(pipeline.bootstrap, config),
   );
 
   return assemblePipelineTarget(pipeline, triggers, jobs);
+}
+
+/** Number of leading bootstrap steps every job carries: checkout plus the
+ * configured setup steps, per the pipeline bootstrap level. Fusion strips
+ * exactly this prefix — never user-authored steps. */
+function bootstrapPrefixLen(
+  bootstrap: BootstrapLevel | undefined,
+  config?: GithubTargetConfig,
+): number {
+  const checkout = bootstrap !== "none" ? 1 : 0;
+  const setup =
+    bootstrap === undefined || bootstrap === "toolchain"
+      ? setupSteps(config).length
+      : 0;
+  return checkout + setup;
 }
 
 /**
@@ -284,6 +300,7 @@ function lowerPipelineInGraph(
     }),
     reachableSteps,
     jobIdMap,
+    bootstrapPrefixLen(pipeline.bootstrap, config),
   );
   return assemblePipelineTarget(pipeline, triggers, jobs);
 }

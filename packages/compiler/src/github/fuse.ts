@@ -18,6 +18,7 @@ export function fuseGroupedJobs(
   jobs: readonly GithubJob[],
   steps: readonly StepDefinition[],
   jobIdMap: ReadonlyMap<string, string>,
+  bootstrapPrefixLen = 0,
 ): readonly GithubJob[] {
   const counts = new Map<string, number>();
   for (const job of jobs) {
@@ -39,7 +40,7 @@ export function fuseGroupedJobs(
       result.push(job);
       continue;
     }
-    result.push(mergeMembers(members, steps, jobIdMap));
+    result.push(mergeMembers(members, steps, jobIdMap, bootstrapPrefixLen));
   }
   return result;
 }
@@ -88,9 +89,42 @@ function validateGroupedSteps(steps: readonly StepDefinition[]): void {
             "UNSUPPORTED_FEATURE",
           );
         }
+        // A member depending on an external step that itself (transitively)
+        // depends on a group member creates a cycle after fusion: the fused
+        // job needs the external job, which needs the fused job.
+        if (!memberIds.has(dep.producer)) {
+          const reaching = transitiveProducers(dep.producer, steps);
+          const hit = [...reaching].find((id) => memberIds.has(id));
+          if (hit !== undefined) {
+            throw new GithubTargetError(
+              `step '${member.id}' in job group '${group}' depends on '${dep.producer}', which transitively depends on group member '${hit}' — fusion would create a circular needs; split the group`,
+              "UNSUPPORTED_FEATURE",
+            );
+          }
+        }
       }
     }
   }
+}
+
+function transitiveProducers(
+  start: string,
+  steps: readonly StepDefinition[],
+): ReadonlySet<string> {
+  const byId = new Map(steps.map((s) => [s.id, s]));
+  const out = new Set<string>();
+  const walk = (id: string): void => {
+    if (out.has(id)) return;
+    out.add(id);
+    const step = byId.get(id);
+    if (!step) return;
+    for (const dep of step.dependencies) walk(dep.producer);
+  };
+  const startStep = byId.get(start);
+  if (startStep) {
+    for (const dep of startStep.dependencies) walk(dep.producer);
+  }
+  return out;
 }
 
 /** Job-level properties a fusion would silently collapse onto the first
@@ -187,6 +221,7 @@ function mergeMembers(
   members: readonly GithubJob[],
   steps: readonly StepDefinition[],
   jobIdMap: ReadonlyMap<string, string>,
+  bootstrapPrefixLen: number,
 ): GithubJob {
   assertMergeable(members);
   const ordered = topoOrder(members, steps, jobIdMap);
@@ -194,7 +229,9 @@ function mergeMembers(
 
   const mergedSteps: GithubStep[] = [...first.steps];
   for (const member of ordered.slice(1)) {
-    mergedSteps.push(...stripSharedBootstrap(member.steps, first.steps));
+    mergedSteps.push(
+      ...stripSharedBootstrap(member.steps, first.steps, bootstrapPrefixLen),
+    );
   }
 
   const needs = [
@@ -258,15 +295,18 @@ function topoOrder(
 
 /** Bootstrap steps (checkout, toolchain setup, dependency install) are
  * deterministic per pipeline config, so every member's job starts with the
- * same prefix. Strip a member's leading steps while they exactly match the
- * first member's leading steps at the same position — what remains is the
- * member's own work. */
+ * same prefix of exactly `prefixLen` steps. Strip at most that many leading
+ * steps, while they exactly match the first member's at the same position —
+ * the bound matters: without it, identical authored commands at the
+ * boundary would be silently dropped from the later member. */
 function stripSharedBootstrap(
   memberSteps: readonly GithubStep[],
   firstSteps: readonly GithubStep[],
+  prefixLen: number,
 ): readonly GithubStep[] {
   let strip = 0;
   while (
+    strip < prefixLen &&
     strip < memberSteps.length &&
     strip < firstSteps.length &&
     JSON.stringify(memberSteps[strip]) === JSON.stringify(firstSteps[strip])
@@ -282,16 +322,21 @@ function stripSharedBootstrap(
 function dropInternalDownloads(
   steps: readonly GithubStep[],
 ): readonly GithubStep[] {
-  const uploaded = new Set<string>();
+  const uploads = new Map<string, unknown>();
   for (const step of steps) {
     if (step.uses?.startsWith("actions/upload-artifact@")) {
       const name = step.with?.["name"];
-      if (typeof name === "string") uploaded.add(name);
+      if (typeof name === "string") uploads.set(name, step.with?.["path"]);
     }
   }
   return steps.filter((step) => {
     if (!step.uses?.startsWith("actions/download-artifact@")) return true;
     const name = step.with?.["name"];
-    return !(typeof name === "string" && uploaded.has(name));
+    if (typeof name !== "string" || !uploads.has(name)) return true;
+    // The producer's files sit at the upload source path. The download
+    // materializes them at the consumer's destination path — drop the
+    // download only when both paths agree, otherwise the consumer would
+    // look where nothing was ever written.
+    return uploads.get(name) !== step.with?.["path"];
   });
 }

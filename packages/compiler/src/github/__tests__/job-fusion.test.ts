@@ -251,4 +251,41 @@ describe("compileGithub — job fusion safety", () => {
     const yaml = compileJobs(synthesize(proj));
     expect(Object.keys(yaml.jobs)).toEqual(["my-group-"]);
   });
+
+  it("keeps identical authored commands in every member", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "lint", { command: "bun run lint", job: "verify" });
+    new ShellStep(p, "lint2", {
+      command: "bun run lint",
+      dependsOn: ["lint"],
+      job: "verify",
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["lint2"],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    const runs = yaml.jobs["verify"]!.steps.filter(
+      (s) => s.run === "bun run lint",
+    ).length;
+    expect(runs).toBe(2);
+  });
+
+  it("rejects groups that would create circular needs", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "a", { command: "echo a", job: "verify" });
+    new ShellStep(p, "b", { command: "echo b", dependsOn: ["a"] });
+    new ShellStep(p, "c", {
+      command: "echo c",
+      dependsOn: ["b"],
+      job: "verify",
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["c"],
+    });
+    expect(() => compileJobs(synthesize(proj))).toThrow(/circular needs/);
+  });
 });
