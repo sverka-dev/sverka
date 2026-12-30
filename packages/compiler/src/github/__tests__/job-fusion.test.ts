@@ -198,6 +198,8 @@ describe("compileGithub — job fusion safety", () => {
       environment: { name: "production" } as never,
     });
     new Entry(p, "on-push", { trigger: { kind: "push" }, roots: ["deploy"] });
-    expect(() => compileJobs(synthesize(proj))).toThrow(/disagree on 'environment'/);
+    expect(() => compileJobs(synthesize(proj))).toThrow(
+      /disagree on 'environment'/,
+    );
   });
 });
