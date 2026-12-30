@@ -15,6 +15,10 @@ export function fuseGroupedJobs(
   jobs: readonly GitlabJob[],
   steps: readonly StepDefinition[],
   jobIdMap: ReadonlyMap<string, string>,
+  defaults?: {
+    beforeScript?: readonly string[] | undefined;
+    afterScript?: readonly string[] | undefined;
+  },
 ): readonly GitlabJob[] {
   const counts = new Map<string, number>();
   for (const job of jobs) {
@@ -36,7 +40,7 @@ export function fuseGroupedJobs(
       result.push(job);
       continue;
     }
-    result.push(mergeMembers(members, steps, jobIdMap));
+    result.push(mergeMembers(members, steps, jobIdMap, defaults));
   }
   return result;
 }
@@ -232,6 +236,10 @@ function mergeMembers(
   members: readonly GitlabJob[],
   steps: readonly StepDefinition[],
   jobIdMap: ReadonlyMap<string, string>,
+  defaults?: {
+    beforeScript?: readonly string[] | undefined;
+    afterScript?: readonly string[] | undefined;
+  },
 ): GitlabJob {
   assertMergeable(members);
   const ordered = topoOrder(members, steps, jobIdMap);
@@ -239,14 +247,37 @@ function mergeMembers(
 
   // Hooks interleave per member: a consumer's setup may read files its
   // producer writes, so concatenating every beforeScript up front would
-  // run it before those files exist. Each member contributes its own
-  // before+script block in topological order; afterScripts (cleanup)
-  // collect at the very end.
+  // run it before those files exist. Each member contributes its
+  // effective before+script block in topological order; afterScripts
+  // (cleanup) collect at the very end. The effective hook is the
+  // member's own when declared, the pipeline default otherwise — a
+  // member relying on the default must still get it inside the group.
+  const sameList = (
+    a: readonly string[] | undefined,
+    b: readonly string[] | undefined,
+  ) =>
+    a === b ||
+    (a !== undefined &&
+      b !== undefined &&
+      a.length === b.length &&
+      a.every((v, i) => v === b[i]));
+  const effectiveBefore = (m: GitlabJob) =>
+    m.beforeScript ?? defaults?.beforeScript;
+  const effectiveAfter = (m: GitlabJob) =>
+    m.afterScript ?? defaults?.afterScript;
+  const beforeUniformDefault = ordered.every((m) =>
+    sameList(effectiveBefore(m), defaults?.beforeScript),
+  );
+  const afterUniformDefault = ordered.every((m) =>
+    sameList(effectiveAfter(m), defaults?.afterScript),
+  );
   const script = ordered.flatMap((m) => [
-    ...(m.beforeScript ?? []),
+    ...(beforeUniformDefault ? [] : (effectiveBefore(m) ?? [])),
     ...m.script,
   ]);
-  const afterScript = ordered.flatMap((m) => [...(m.afterScript ?? [])]);
+  const afterScript = afterUniformDefault
+    ? []
+    : ordered.flatMap((m) => [...(effectiveAfter(m) ?? [])]);
   const needs = [
     ...new Set(ordered.flatMap((m) => m.needs).filter((n) => n !== first.id)),
   ];
@@ -274,9 +305,11 @@ function mergeMembers(
     script,
     needs,
     ...(artifacts !== undefined ? { artifacts } : {}),
-    ...(ordered.some((m) => m.beforeScript !== undefined)
-      ? { beforeScript: [] }
-      : {}),
+    // When hooks were folded into script, an empty before_script
+    // keeps the pipeline default from leaking back in; when every
+    // member simply inherited the default, emit nothing and let the
+    // default apply naturally.
+    ...(!beforeUniformDefault ? { beforeScript: [] } : {}),
     ...(afterScript.length > 0 ? { afterScript } : {}),
     ...(Object.keys(variables).length > 0 ? { variables } : {}),
   };

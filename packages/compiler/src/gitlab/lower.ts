@@ -173,6 +173,10 @@ export function lowerGitlab(graph: DefinitionGraph): GitlabTargetGraph {
     lowerSteps(stepsForJobs, jobIdMap, stageMap, jobRulesMap, jobMentionMap),
     stepsForJobs,
     jobIdMap,
+    {
+      beforeScript: pipeline.defaults?.beforeScript,
+      afterScript: pipeline.defaults?.afterScript,
+    },
   );
 
   // Spec 54 — append the protected apply stage when any __apply job exists.

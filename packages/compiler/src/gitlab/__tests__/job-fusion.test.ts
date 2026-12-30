@@ -157,4 +157,57 @@ describe("compileGitlab — job fusion (job group hint)", () => {
       (yaml.jobs["verify"]! as Record<string, unknown>)["before_script"],
     ).toBeUndefined();
   });
+  it("folds the pipeline default setup for members relying on it in mixed groups", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci", {
+      defaults: { beforeScript: ["npm ci"] },
+    });
+    new ShellStep(p, "build", {
+      command: "npm run build",
+      job: "verify",
+      beforeScript: ["echo custom"],
+    });
+    new ShellStep(p, "test", {
+      command: "npm test",
+      dependsOn: ["build"],
+      job: "verify",
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["test"],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    const job = yaml.jobs["verify"]! as Record<string, unknown>;
+    const script = job["script"] as string[];
+    // the custom-hook member keeps its own setup; the default-relying
+    // member gets the default folded in right before its commands
+    expect(script).toEqual([
+      "echo custom",
+      "npm run build",
+      "npm ci",
+      "npm test",
+    ]);
+    expect(job["before_script"]).toEqual([]);
+  });
+
+  it("inherits the pipeline default naturally when all members rely on it", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci", {
+      defaults: { beforeScript: ["npm ci"] },
+    });
+    new ShellStep(p, "build", { command: "npm run build", job: "verify" });
+    new ShellStep(p, "test", {
+      command: "npm test",
+      dependsOn: ["build"],
+      job: "verify",
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["test"],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    const job = yaml.jobs["verify"]! as Record<string, unknown>;
+    expect(job["script"]).toEqual(["npm run build", "npm test"]);
+    expect(job["before_script"]).toBeUndefined();
+  });
 });
