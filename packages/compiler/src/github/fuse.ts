@@ -127,14 +127,20 @@ function transitiveProducers(
   const out = new Set<string>();
   // Explicit stack — deep pipelines must not depend on call-stack depth.
   const startStep = byId.get(start);
-  const stack = startStep ? startStep.dependencies.map((d) => d.producer) : [];
+  // Reverse push order so the pop order matches the original recursive
+  // depth-first traversal — diagnostics keep identifying the same step.
+  const stack = startStep
+    ? startStep.dependencies.map((d) => d.producer).reverse()
+    : [];
   while (stack.length > 0) {
     const id = stack.pop()!;
     if (out.has(id)) continue;
     out.add(id);
     const step = byId.get(id);
     if (!step) continue;
-    for (const dep of step.dependencies) stack.push(dep.producer);
+    for (let i = step.dependencies.length - 1; i >= 0; i--) {
+      stack.push(step.dependencies[i]!.producer);
+    }
   }
   return out;
 }

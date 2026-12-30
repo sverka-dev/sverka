@@ -47,14 +47,16 @@ function reachableStepIds(
   const stepById = new Map(pipeline.steps.map((s) => [s.id, s]));
   const out = new Set<string>();
   // Explicit stack — deep pipelines must not depend on call-stack depth.
-  const stack = [...roots];
+  const stack = [...roots].reverse();
   while (stack.length > 0) {
     const id = stack.pop()!;
     if (out.has(id)) continue;
     out.add(id);
     const step = stepById.get(id);
     if (!step) continue;
-    for (const dep of step.dependencies) stack.push(dep.producer);
+    for (let i = step.dependencies.length - 1; i >= 0; i--) {
+      stack.push(step.dependencies[i]!.producer);
+    }
   }
   return out;
 }
