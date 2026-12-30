@@ -6,6 +6,7 @@
       "arena",
       "benchmark",
       "cli",
+      "cli-scoped",
       "compiler",
       "create-sverka",
       "hub",

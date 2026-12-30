@@ -96,6 +96,21 @@
         "@sverka/hub": "workspace:*",
       },
     },
+    "packages/cli-scoped": {
+      "name": "@sverka/cli",
+      "version": "0.2.49",
+      "bin": {
+        "sverka": "dist/bin.mjs",
+      },
+      "dependencies": {
+        "sverka": "workspace:*",
+      },
+      "devDependencies": {
+        "tsdown": "^0.23.1",
+        "typescript": "^6.0.3",
+        "vitest": "^5.0.5",
+      },
+    },
     "packages/compiler": {
       "name": "@sverka/compiler",
       "version": "0.2.49",
@@ -952,6 +967,8 @@
     "@sverka/arena": ["@sverka/arena@workspace:packages/arena"],
 
     "@sverka/benchmark": ["@sverka/benchmark@workspace:packages/benchmark"],
+
+    "@sverka/cli": ["@sverka/cli@workspace:packages/cli-scoped"],
 
     "@sverka/compiler": ["@sverka/compiler@workspace:packages/compiler"],
 
