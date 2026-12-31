@@ -249,6 +249,9 @@ Compile-time errors (fail loud, never a silent broken workflow):
 - members diverging on `environment`, `permissions`, `if`, `services`,
   `container`, `runsOn`, `timeoutMinutes`, or `concurrency` are rejected —
   fusing them would silently apply one member's settings to all.
+- members diverging on `cache` are rejected — a cache spec shapes the
+  bootstrap prefix, and divergent prefixes cannot fuse without duplicating
+  setup steps. Per-member caches inside one job are not yet supported.
 - members reached by different entries are rejected — a fused job carries
   one gate and cannot honor both.
 - groups whose external dependencies transitively depend on a member are

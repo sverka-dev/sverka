@@ -51,6 +51,34 @@ export function fuseGroupedJobs(
  * job and have no meaningful in-job semantics yet. Value dependencies
  * between group members are invalid for the same reason (`needs.self`
  * cannot resolve). Fail loud instead of compiling a broken workflow. */
+/** Canonicalize a cache spec the way lowering interprets it, so specs
+ * that produce identical cache steps compare equal: an omitted policy is
+ * pull-push, and an empty restoreKeys list emits nothing. */
+function normalizeCache(cache: StepDefinition["cache"]): unknown {
+  if (cache === undefined) return null;
+  return {
+    paths: cache.paths,
+    key: cache.key,
+    policy: cache.policy ?? "pull-push",
+    ...(cache.restoreKeys !== undefined && cache.restoreKeys.length > 0
+      ? { restoreKeys: cache.restoreKeys }
+      : {}),
+  };
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableJson).join(",")}]`;
+  }
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
 function validateGroupedSteps(steps: readonly StepDefinition[]): void {
   const groups = new Map<string, StepDefinition[]>();
   for (const step of steps) {
@@ -61,6 +89,20 @@ function validateGroupedSteps(steps: readonly StepDefinition[]): void {
   }
   for (const [group, members] of groups) {
     if (members.length < 2) continue;
+    // Cache specs must match across the group: the cache step inserts
+    // into the bootstrap prefix, so divergent members produce different
+    // prefix shapes and the shared-bootstrap strip misaligns — setup
+    // steps would duplicate, with duplicate step ids breaking the
+    // workflow. Per-member caches inside one job are not yet supported.
+    const cacheKeys = new Set(
+      members.map((m) => stableJson(normalizeCache(m.cache))),
+    );
+    if (cacheKeys.size > 1) {
+      throw new GithubTargetError(
+        `job group '${group}' members diverge on cache — a cache spec shapes the bootstrap prefix and divergent prefixes cannot fuse; align the members or split the group`,
+        "UNSUPPORTED_FEATURE",
+      );
+    }
     const memberIds = new Set(members.map((m) => m.id));
     for (const member of members) {
       if (member.matrix !== undefined) {
@@ -83,6 +125,16 @@ function validateGroupedSteps(steps: readonly StepDefinition[]): void {
       if (member.call !== undefined) {
         throw new GithubTargetError(
           `step '${member.id}' in job group '${group}' is a pipeline call — a reusable-workflow job cannot carry sibling steps; split the group`,
+          "UNSUPPORTED_FEATURE",
+        );
+      }
+      // component calls lower to a bare `uses` step — lowering never
+      // inserts the cache action for them, so a cached component member
+      // would have a shorter prefix than the strip bound assumes and its
+      // call would be silently dropped
+      if (member.component !== undefined && member.cache !== undefined) {
+        throw new GithubTargetError(
+          `step '${member.id}' in job group '${group}' is a component call with a cache — component lowering does not insert cache actions, so the bootstrap strip cannot align; drop the cache or split the group`,
           "UNSUPPORTED_FEATURE",
         );
       }
@@ -203,7 +255,11 @@ function mergeMembers(
   const mergedSteps: GithubStep[] = [...first.steps];
   for (const member of ordered.slice(1)) {
     mergedSteps.push(
-      ...stripSharedBootstrap(member.steps, first.steps, bootstrapPrefixLen),
+      ...stripSharedBootstrap(
+        member.steps,
+        first.steps,
+        effectivePrefixLen(ordered, steps, jobIdMap, bootstrapPrefixLen),
+      ),
     );
   }
 
@@ -272,6 +328,28 @@ function topoOrder(
  * steps, while they exactly match the first member's at the same position —
  * the bound matters: without it, identical authored commands at the
  * boundary would be silently dropped from the later member. */
+/** The configured prefix length counts checkout and setup steps but not
+ * the cache action, which lowering inserts at index 1 (right after the
+ * first step) when member steps carry a cache spec. Detecting the slot
+ * by scanning the lowered steps would miscount cache actions authored
+ * in `config.setup` — those are already inside the configured length —
+ * so derive it from the step definitions instead: cache specs are
+ * uniform within a group (divergence is a compile error), hence one
+ * inserted slot extends every member's prefix by exactly one. */
+function effectivePrefixLen(
+  members: readonly GithubJob[],
+  steps: readonly StepDefinition[],
+  jobIdMap: ReadonlyMap<string, string>,
+  configured: number,
+): number {
+  if (configured === 0) return 0;
+  const jobId = members[0]!.id;
+  const hasCache = steps.some(
+    (s) => jobIdMap.get(s.id) === jobId && s.cache !== undefined,
+  );
+  return configured + (hasCache ? 1 : 0);
+}
+
 function stripSharedBootstrap(
   memberSteps: readonly GithubStep[],
   firstSteps: readonly GithubStep[],
