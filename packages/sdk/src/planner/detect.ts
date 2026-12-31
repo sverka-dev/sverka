@@ -199,7 +199,22 @@ export function detectPackageManagers(
   collectLockfilePackageManagers(signals, byName);
   collectManifestPackageManagers(signals, byName);
   applyPackageManagerField(rootPkgJson, byName);
-  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+  // Root proximity wins over the alphabet: in a mixed monorepo the
+  // package manager whose lockfile sits closest to the project root owns
+  // the root scripts — a nested component's lockfile (say
+  // packages/tui/bun.lock) must not shadow the root package-lock.json.
+  // Depth comes from the shallowest evidence path, not the stored
+  // lockfile: collection keeps the first-seen lockfile per manager, so
+  // input order would otherwise decide precedence when a manager owns
+  // lockfiles at several depths. Manifest-only entries carry their
+  // manifest path as evidence, so a nested component's toolchain stops
+  // tying root-level managers. The packageManager-field pseudo-evidence
+  // ("package.json#packageManager") is root-level by definition.
+  const depth = (pm: DetectedPackageManager): number =>
+    Math.min(...pm.evidence.map((p) => p.split("/").length - 1));
+  return [...byName.values()].sort(
+    (a, b) => depth(a) - depth(b) || a.name.localeCompare(b.name),
+  );
 }
 
 /** Populate `byName` from lockfile signals. */
