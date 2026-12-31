@@ -192,8 +192,9 @@ jobs:
                 # leave the version registered without a tarball — which breaks
                 # `npm i sverka` for everyone. Retry, then verify the tarball is
                 # actually fetchable.
+                publog=$(mktemp)
                 for attempt in 1 2 3; do
-                  if npm publish "./$dir" --access public --provenance; then
+                  if npm publish "./$dir" --access public --provenance 2>&1 | tee "$publog"; then
                     published=1
                     break
                   fi
@@ -203,20 +204,22 @@ jobs:
                   fi
                 done
                 if [ "$published" -ne 1 ]; then
-                  if [ "$name" = "@sverka/cli" ]; then
-                    # The scoped alias needs a one-time trusted-publisher
-                    # bootstrap that only the npm owner can perform:
-                    #   npm trust github @sverka/cli --file release.yml --repo sverka-dev/sverka
-                    # Until then its publish always 401s — a hard failure here
-                    # would keep every release red over a known pending manual
-                    # action. Warn loudly instead; the core packages publish.
-                    echo "::warning::could not publish $name@$version — run the one-time bootstrap: npm trust github @sverka/cli --file release.yml --repo sverka-dev/sverka"
+                  # The scoped alias needs a one-time trusted-publisher
+                  # bootstrap that only the npm owner can perform; until then
+                  # its publish always fails auth-shaped. Downgrade ONLY that
+                  # shape — any other failure (tarball registered-but-broken,
+                  # registry errors, post-bootstrap regressions) stays hard.
+                  if [ "$name" = "@sverka/cli" ] && grep -qiE 'ENEEDAUTH|E401|401 Unauthorized|You must be logged in|authenticate' "$publog"; then
+                    echo "::warning::could not publish $name@$version — run the one-time bootstrap: npm trust github @sverka/cli --file release.yml --repo sverka-dev/sverka --allow-publish"
+                    rm -f "$publog"
                     continue
                   fi
+                  rm -f "$publog"
                   echo "::error::could not publish $name@$version"
                   failed=1
                   continue
                 fi
+                rm -f "$publog"
               fi
               # A version is not served instantly — the registry (and its
               # CDN) needs a moment to publish the tarball. Probe over a few
