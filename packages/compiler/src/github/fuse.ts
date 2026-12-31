@@ -200,8 +200,10 @@ function mergeMembers(
   jobIdMap: ReadonlyMap<string, string>,
   bootstrapPrefixLen: number,
 ): GithubJob {
-  assertUniformCriticalProps(members, FUSION_CRITICAL_PROPS, (m) =>
-    new GithubTargetError(m, "UNSUPPORTED_FEATURE"),
+  assertUniformCriticalProps(
+    members,
+    FUSION_CRITICAL_PROPS,
+    (m) => new GithubTargetError(m, "UNSUPPORTED_FEATURE"),
   );
   const ordered = topoOrderMembers(members, steps, jobIdMap);
   const first = ordered[0]!;

@@ -201,8 +201,10 @@ function mergeMembers(
     afterScript?: readonly string[] | undefined;
   },
 ): GitlabJob {
-  assertUniformCriticalProps(members, FUSION_CRITICAL_PROPS, (m) =>
-    new GitlabTargetError(m, "LOWER_FAILED"),
+  assertUniformCriticalProps(
+    members,
+    FUSION_CRITICAL_PROPS,
+    (m) => new GitlabTargetError(m, "LOWER_FAILED"),
   );
   const ordered = topoOrderMembers(members, steps, jobIdMap);
   const first = ordered[0]!;
@@ -273,4 +275,3 @@ function mergeMembers(
     ...(Object.keys(variables).length > 0 ? { variables } : {}),
   };
 }
-
