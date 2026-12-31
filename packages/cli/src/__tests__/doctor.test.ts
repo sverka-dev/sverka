@@ -120,6 +120,10 @@ describe("doctor — repo-config checks", () => {
     mockedSpawnSync.mockReturnValueOnce(
       mockVersion("git@github.com:sverka-dev/sverka.git"),
     );
+    mockedSpawnSync.mockReturnValueOnce(mockVersion(""));
+    mockedSpawnSync.mockReturnValueOnce(
+      mockVersion("git@github.com:sverka-dev/sverka.git"),
+    );
     // gh api calls in order: repo meta, rules/branches, protection
     for (const body of repoResponses) {
       mockedSpawnSync.mockReturnValueOnce(mockVersion(JSON.stringify(body)));
@@ -220,6 +224,8 @@ describe("doctor — repo-config checks", () => {
       .mockReturnValueOnce(mockVersion("git version 2.43.0"))
       .mockReturnValueOnce(mockVersion("origin"))
       .mockReturnValueOnce(mockVersion("git@github.com:sverka-dev/sverka.git"))
+      .mockReturnValueOnce(mockVersion(""))
+      .mockReturnValueOnce(mockVersion("git@github.com:sverka-dev/sverka.git"))
       // repo meta ok
       .mockReturnValueOnce(
         mockVersion(
@@ -243,6 +249,44 @@ describe("doctor — repo-config checks", () => {
     expect(protection?.status).toBe("fail");
     expect(parsed.data.allOk).toBe(false);
     expect(code).toBe(3);
+  });
+
+  it("finds the github remote under a non-origin name", async () => {
+    // regression: consumer repos often carry a non-github origin (mirror,
+    // proxy) with the github remote as upstream — enumeration must reach it
+    mockedSpawnSync.mockReset();
+    mockedSpawnSync
+      .mockReturnValueOnce(mockVersion("v20.0.0"))
+      .mockReturnValueOnce(mockVersion("1.3.14"))
+      .mockReturnValueOnce(mockVersion("git version 2.43.0"))
+      // two remotes: origin is not github, upstream is
+      .mockReturnValueOnce(mockVersion("origin\nupstream"))
+      // origin candidates: url literal + pushurl + expanded — none github
+      .mockReturnValueOnce(mockVersion("https://mirror.example.com/x.git"))
+      .mockReturnValueOnce(mockVersion(""))
+      .mockReturnValueOnce(mockVersion("https://mirror.example.com/x.git"))
+      // upstream candidates: literal is github
+      .mockReturnValueOnce(mockVersion("git@github.com:sverka-dev/sverka.git"))
+      .mockReturnValueOnce(mockVersion(""))
+      .mockReturnValueOnce(mockVersion("git@github.com:sverka-dev/sverka.git"))
+      // repo meta ok
+      .mockReturnValueOnce(
+        mockVersion(
+          JSON.stringify({ default_branch: "main", allow_auto_merge: true }),
+        ),
+      )
+      .mockReturnValueOnce(mockVersion("[]"))
+      .mockReturnValueOnce(mockVersion("", 1, "gh: Not Found (HTTP 404)"));
+
+    const out = new CaptureWriter();
+    await main(["doctor", "--format", "json"], { output: out });
+    const parsed = JSON.parse(out.stdoutText.trim()) as {
+      data: { checks: { name: string; status: string; section?: string }[] };
+    };
+    const repo = parsed.data.checks.filter((c) => c.section === "repo");
+    // the section must not be skipped — the upstream github remote was found
+    expect(repo.length).toBeGreaterThan(0);
+    expect(repo[0]!.status).not.toBe("skip");
   });
 
   it("skips the repo section when not inside a git repository", async () => {

@@ -119,9 +119,33 @@ export function checkRepoConfig(cwd: string): RepoCheck[] {
   for (const name of names.split("\n")) {
     const remote = name.trim();
     if (remote === "") continue;
-    const url = git(["config", "--get", `remote.${remote}.url`], cwd);
-    if (url === null) continue;
-    coords = parseGithubRemote(url.trim());
+    // Collect every candidate URL form: all multi-valued url entries,
+    // pushurl, and the insteadOf-expanded form. The literal covers
+    // proxied sandboxes (rewrite masks github.com in display commands);
+    // the expansion covers user aliases (gh:owner/repo → github.com).
+    const candidates: string[] = [];
+    for (const key of ["url", "pushurl"]) {
+      const values = git(
+        ["config", "--get-all", `remote.${remote}.${key}`],
+        cwd,
+      );
+      if (values !== null) {
+        candidates.push(
+          ...values
+            .split("\n")
+            .map((v) => v.trim())
+            .filter((v) => v !== ""),
+        );
+      }
+    }
+    const expanded = git(["remote", "get-url", remote], cwd);
+    if (expanded !== null && expanded.trim() !== "") {
+      candidates.push(expanded.trim());
+    }
+    for (const candidate of candidates) {
+      coords = parseGithubRemote(candidate);
+      if (coords !== null) break;
+    }
     if (coords !== null) break;
   }
   if (coords === null) {
