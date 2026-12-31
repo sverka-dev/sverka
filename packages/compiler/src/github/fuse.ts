@@ -7,6 +7,12 @@
 
 import type { StepDefinition } from "@sverka/workflow";
 import { assertUniformGroupReachability as sharedAssertUniformGroupReachability } from "../group-hints.js";
+import {
+  assertUniformCriticalProps,
+  stableJson,
+  topoOrderMembers,
+  transitiveProducers,
+} from "../fusion-core.js";
 import { GithubTargetError } from "./errors.js";
 import type { GithubJob, GithubStep } from "./types.js";
 
@@ -64,19 +70,6 @@ function normalizeCache(cache: StepDefinition["cache"]): unknown {
       ? { restoreKeys: cache.restoreKeys }
       : {}),
   };
-}
-
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map(stableJson).join(",")}]`;
-  }
-  if (typeof value === "object" && value !== null) {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`);
-    return `{${entries.join(",")}}`;
-  }
-  return JSON.stringify(value);
 }
 
 function validateGroupedSteps(steps: readonly StepDefinition[]): void {
@@ -171,32 +164,6 @@ function validateGroupedSteps(steps: readonly StepDefinition[]): void {
   }
 }
 
-function transitiveProducers(
-  start: string,
-  steps: readonly StepDefinition[],
-): ReadonlySet<string> {
-  const byId = new Map(steps.map((s) => [s.id, s]));
-  const out = new Set<string>();
-  // Explicit stack — deep pipelines must not depend on call-stack depth.
-  const startStep = byId.get(start);
-  // Reverse push order so the pop order matches the original recursive
-  // depth-first traversal — diagnostics keep identifying the same step.
-  const stack = startStep
-    ? startStep.dependencies.map((d) => d.producer).reverse()
-    : [];
-  while (stack.length > 0) {
-    const id = stack.pop()!;
-    if (out.has(id)) continue;
-    out.add(id);
-    const step = byId.get(id);
-    if (!step) continue;
-    for (let i = step.dependencies.length - 1; i >= 0; i--) {
-      stack.push(step.dependencies[i]!.producer);
-    }
-  }
-  return out;
-}
-
 /** Job-level properties a fusion would silently collapse onto the first
  * member. Any divergence is a compile error: keeping the first member's
  * value can drop a protection (an environment approval gate, a restrictive
@@ -227,29 +194,16 @@ export function assertUniformGroupReachability(
   });
 }
 
-function assertMergeable(members: readonly GithubJob[]): void {
-  const first = members[0]!;
-  for (const prop of FUSION_CRITICAL_PROPS) {
-    const reference = JSON.stringify(first[prop] ?? null);
-    for (const member of members.slice(1)) {
-      if (JSON.stringify(member[prop] ?? null) !== reference) {
-        throw new GithubTargetError(
-          `job group '${first.id}' members disagree on '${prop}' — fusing them would silently apply one member's ${prop} to all; split the group or align the members`,
-          "UNSUPPORTED_FEATURE",
-        );
-      }
-    }
-  }
-}
-
 function mergeMembers(
   members: readonly GithubJob[],
   steps: readonly StepDefinition[],
   jobIdMap: ReadonlyMap<string, string>,
   bootstrapPrefixLen: number,
 ): GithubJob {
-  assertMergeable(members);
-  const ordered = topoOrder(members, steps, jobIdMap);
+  assertUniformCriticalProps(members, FUSION_CRITICAL_PROPS, (m) =>
+    new GithubTargetError(m, "UNSUPPORTED_FEATURE"),
+  );
+  const ordered = topoOrderMembers(members, steps, jobIdMap);
   const first = ordered[0]!;
 
   const mergedSteps: GithubStep[] = [...first.steps];
@@ -280,46 +234,6 @@ function mergeMembers(
     steps: withoutInternalDownloads,
     ...(Object.keys(outputs).length > 0 ? { outputs } : {}),
   };
-}
-
-/** Order group members so producers precede their consumers. Members with
- * no internal dependency relation keep their original relative order. */
-function topoOrder(
-  members: readonly GithubJob[],
-  steps: readonly StepDefinition[],
-  jobIdMap: ReadonlyMap<string, string>,
-): readonly GithubJob[] {
-  const groupStepIds = steps
-    .filter((s) => jobIdMap.get(s.id) === members[0]!.id)
-    .map((s) => s.id);
-  // Steps lower in pipeline order, members arrive in that same order — zip.
-  if (groupStepIds.length !== members.length) {
-    return members;
-  }
-  const byProducer = new Map<string, GithubJob>();
-  groupStepIds.forEach((id, i) => byProducer.set(id, members[i]!));
-
-  const stepById = new Map(steps.map((s) => [s.id, s]));
-  const groupSet = new Set(groupStepIds);
-  const result: GithubJob[] = [];
-  const placed = new Set<string>();
-  const pending = [...groupStepIds];
-  let guard = pending.length * pending.length + 1;
-  while (pending.length > 0 && guard-- > 0) {
-    const nextId = pending.find((id) =>
-      stepById
-        .get(id)!
-        .dependencies.every(
-          (d) => !groupSet.has(d.producer) || placed.has(d.producer),
-        ),
-    );
-    if (nextId === undefined) break; // cycle — impossible in a valid DAG
-    result.push(byProducer.get(nextId)!);
-    placed.add(nextId);
-    pending.splice(pending.indexOf(nextId), 1);
-  }
-  for (const id of pending) result.push(byProducer.get(id)!);
-  return result;
 }
 
 /** Bootstrap steps (checkout, toolchain setup, dependency install) are
