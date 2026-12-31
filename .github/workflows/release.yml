@@ -194,10 +194,15 @@ jobs:
                 # actually fetchable.
                 publog=$(mktemp)
                 for attempt in 1 2 3; do
-                  if npm publish "./$dir" --access public --provenance 2>&1 | tee "$publog"; then
+                  # no pipe-to-tee here: without pipefail the pipeline's
+                  # status is tee's, and a failed publish would look
+                  # successful. Capture to the log, mirror it after.
+                  if npm publish "./$dir" --access public --provenance >"$publog" 2>&1; then
+                    cat "$publog"
                     published=1
                     break
                   fi
+                  cat "$publog"
                   if [ "$attempt" -lt 3 ]; then
                     echo "::warning::publish attempt $attempt failed for $name@$version — retrying"
                     sleep 10
