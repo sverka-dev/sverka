@@ -627,6 +627,42 @@ interface RunContext {
   snapshotStore?: SnapshotStore | undefined;
 }
 
+/** Step ids are author-controlled strings written raw to a terminal —
+ * strip control characters so a crafted id cannot inject escapes. */
+function clean(stepId: string | undefined): string {
+  // cspell:ignore x1f
+  return (stepId ?? "?").replace(/[\x00-\x1f\x7f]/g, "");
+}
+
+/** One compact stderr line per step lifecycle event, or null for
+ * events not worth streaming (pending/ready noise). */
+function progressLine(event: RunEvent): string | null {
+  const e = event as {
+    type: string;
+    stepId?: string;
+    durationMs?: number;
+    error?: string;
+  };
+  switch (e.type) {
+    case "step-started":
+      return `› ${clean(e.stepId)} started`;
+    case "step-succeeded":
+      return `✓ ${clean(e.stepId)} (${Math.round((e.durationMs ?? 0) / 1000)}s)`;
+    case "step-failed":
+      return `✗ ${clean(e.stepId)} FAILED (${Math.round((e.durationMs ?? 0) / 1000)}s)`;
+    case "step-skipped":
+      return `- ${clean(e.stepId)} skipped`;
+    case "step-cache-hit":
+      return `✓ ${clean(e.stepId)} (cache)`;
+    case "step-retry":
+      return `↻ ${clean(e.stepId)} retrying`;
+    case "step-cancelled":
+      return `⊘ ${clean(e.stepId)} cancelled`;
+    default:
+      return null;
+  }
+}
+
 async function consumeEvents(
   engine: ReturnType<typeof createEngine>,
   plan: ReturnType<typeof bindRunPlan>,
@@ -702,6 +738,14 @@ async function consumeEvents(
     });
   }
 
+  // Structured formats emit no renderer output — stdout carries the
+  // machine-readable report at the end. But a long run must not be
+  // silent: agents consuming --format json otherwise sit blind for
+  // minutes. Progress lines go to stderr, keeping the stdout contract
+  // byte-clean.
+  const streamProgress = renderer === null && !isHtml && !global.quiet;
+  const cacheHits = new Set<string>();
+
   for await (const event of engine.run({
     plan,
     workspace: ctx.workspace,
@@ -713,6 +757,22 @@ async function consumeEvents(
   })) {
     events.push(event);
     renderer?.onEvent(event);
+    if (streamProgress) {
+      const e = event as { type: string; stepId?: string };
+      if (e.type === "step-cache-hit" && e.stepId !== undefined) {
+        cacheHits.add(e.stepId);
+      }
+      // A cache-hit emits step-succeeded right after it (Spec 21) — the
+      // success line would duplicate the cache line, so skip it once.
+      const dupe =
+        e.type === "step-succeeded" &&
+        e.stepId !== undefined &&
+        cacheHits.delete(e.stepId);
+      if (!dupe) {
+        const line = progressLine(event);
+        if (line !== null) output.errorLine(line);
+      }
+    }
     if ((event as { type: string }).type === "run-completed") {
       runStatus = (event as { status: string }).status;
     }

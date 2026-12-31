@@ -41,6 +41,14 @@ After each finished step, prints the tail of its captured stdout/stderr
 (last 20 lines, `--step-output-lines` tunes or disables); on a TTY the
 status lines are ANSI-colored (`NO_COLOR` or `TERM=dumb` opt out).
 
+With `--format json` stdout stays byte-clean for machine consumers
+(the SARIF format prints its output-path notice there) and per-step
+lifecycle progress
+(`› started`, `✓ ok`, `✗ failed` with durations) streams to stderr as
+the run executes — an agent driving the CLI watches progress live
+instead of sitting blind until the final report. `--quiet` suppresses
+the stream.
+
 With no `sverka.config.*` on disk, `sverka run` still works: the same
 detection `sverka check` uses becomes an implicit `default` pipeline —
 one host step per detected check — and the run proceeds as usual. When
