@@ -45,7 +45,7 @@ function detectPackageManagerSetup(root: string): GithubStep[] {
   }
 }
 
-/** setup-node step — pins Node from engines.node (a semver range), else lts. */
+/** setup-node step — pinned specs narrow to their major, floor ranges compile to lts. */
 function setupNodeStep(root: string): GithubStep {
   return {
     name: "Setup Node",
@@ -54,12 +54,29 @@ function setupNodeStep(root: string): GithubStep {
   };
 }
 
+/** The engines field is a compatibility floor, not a toolchain pin:
+ * `>=22` means "works on 22 and up", and handing the range to
+ * setup-node either installs a canary or fails outright when the floor
+ * exceeds every released line (a repo declaring `>=26.4` before node 26
+ * exists compiles a workflow that can never run). Pinned specs —
+ * exact versions, x-ranges, caret/tilde within one major — constrain
+ * the major meaningfully and pass through as that major; open ranges
+ * compile to the current LTS. */
 function nodeVersion(root: string): string {
   try {
     const raw = readFileSync(join(root, "package.json"), "utf8");
     const engines = (JSON.parse(raw) as { engines?: { node?: unknown } })
       .engines?.node;
-    if (typeof engines === "string" && engines.trim() !== "") return engines;
+    if (typeof engines === "string" && engines.trim() !== "") {
+      const spec = engines.trim();
+      // exact or partial version: "20", "20.11", "20.11.0", "20.x"
+      const exact = /^(\d+)(?:\.(\d+|x))?(?:\.(\d+|x))?$/.exec(spec);
+      if (exact !== null) return exact[1]!;
+      // caret/tilde within one major: "^20", "^20.1.0", "~20"
+      const pinned = /^[~^]\s*(\d+)/.exec(spec);
+      if (pinned !== null) return pinned[1]!;
+      // anything else (>=, ||, *, hyphen ranges) is a floor — run on LTS
+    }
   } catch {
     // fall through to lts
   }

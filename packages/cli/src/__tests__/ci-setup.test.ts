@@ -80,3 +80,38 @@ describe("detectCiSetup", () => {
     expect(cfg?.setup).toBeUndefined();
   });
 });
+
+describe("nodeVersion semantics", () => {
+  function npmProject(enginesNode?: string) {
+    writeFileSync(join(dir, "package-lock.json"), "{}");
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify(
+        enginesNode === undefined ? {} : { engines: { node: enginesNode } },
+      ),
+    );
+    const cfg = detectCiSetup(dir);
+    const node = cfg?.setup?.find((s) =>
+      s.uses?.startsWith("actions/setup-node"),
+    );
+    return node?.with?.["node-version"];
+  }
+
+  it("compiles open floor ranges to lts — >=26.4 must not reach setup-node", () => {
+    // regression: an aspirational floor above every released line compiled
+    // verbatim produced a workflow that can never install
+    expect(npmProject(">=26.4")).toBe("lts/*");
+    expect(npmProject(">=22.18.0")).toBe("lts/*");
+  });
+
+  it("narrows pinned specs to their major", () => {
+    expect(npmProject("20.11.0")).toBe("20");
+    expect(npmProject("^20.1.0")).toBe("20");
+    expect(npmProject("~22")).toBe("22");
+    expect(npmProject("18.x")).toBe("18");
+  });
+
+  it("falls back to lts without engines", () => {
+    expect(npmProject()).toBe("lts/*");
+  });
+});
