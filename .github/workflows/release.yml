@@ -50,17 +50,20 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # secrets.GITHUB_TOKEN authenticates as github-actions[bot], which
           # cannot be a ruleset bypass actor (the app is not org-installed) —
-          # branch protection would reject this push. RELEASE_TOKEN is a PAT
-          # of an org admin; admins bypass by the ruleset's design.
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          # branch protection would reject the release push. RELEASE_TOKEN is
+          # a PAT of an org admin; admins bypass by the ruleset's design.
+          # The token must NOT live in the remote URL: build and test execute
+          # dependency code in this job, and a persisted org-admin credential
+          # would be one supply-chain step away from bypassing main's
+          # protection. The helper reads it from an env var that only the
+          # push step carries.
+          git config credential.helper '!f() { echo "username=x-access-token"; echo "password=$RELEASE_PUSH_TOKEN"; }; f'
           # Queued runs checkout the SHA of their push event, which may be
           # behind main's tip — the release push would then be rejected as
           # non-fast-forward. Catch up first; ff-only fails loudly if the
           # checkout somehow diverged.
           git fetch origin main
           git merge --ff-only origin/main
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
 
       - run: ./node_modules/.bin/nx run-many -t lint build test --exclude=skills-*,pack-skills-*
         env:
@@ -133,6 +136,9 @@ jobs:
         run: ./node_modules/.bin/nx release changelog "$(node -p "require('./packages/cli/package.json').version")"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Only this step pushes — the credential helper above reads the
+          # admin PAT exclusively here, so build/test processes never see it.
+          RELEASE_PUSH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
 
       # Rewrite workspace:* -> ^<version> in the working tree only (the release
       # commit already pushed). Restored after publish.
