@@ -63,17 +63,34 @@ function git(args: readonly string[], cwd: string): string | null {
   }
 }
 
-/** Parse owner/repo from a github.com remote URL (ssh or https form). */
+/** Parse owner/repo from a github.com remote URL. URL-form remotes
+ * (https, ssh, git — with optional userinfo, port, trailing slash) parse
+ * with `URL` and compare the hostname; SCP-style remotes
+ * (`git@github.com:owner/repo`) get a dedicated pattern. A github.com
+ * string inside another host's path (a mirror) is not a GitHub remote. */
 export function parseGithubRemote(
   url: string,
 ): { owner: string; repo: string } | null {
-  // the host must BE github.com — a mirror path like
-  // gitlab.com/mirrors/github.com/owner/repo is not a GitHub remote
-  const match = url.match(
-    /^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/git@|git@)github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?\/?$/,
-  );
-  if (!match) return null;
-  return { owner: match[1]!, repo: match[2]! };
+  const scp = url.match(/^[^@/]+@github\.com:([^/]+)\/([^/]+?)(?:\.git)?\/?$/);
+  if (scp) return { owner: scp[1]!, repo: scp[2]! };
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname !== "github.com") return null;
+    if (!["https:", "http:", "ssh:", "git:"].includes(parsed.protocol)) {
+      return null;
+    }
+    const parts = parsed.pathname
+      .replace(/^\//, "")
+      .replace(/\/$/, "")
+      .replace(/\.git$/, "")
+      .split("/");
+    if (parts.length !== 2 || parts[0] === "" || parts[1] === "") {
+      return null;
+    }
+    return { owner: parts[0]!, repo: parts[1]! };
+  } catch {
+    return null;
+  }
 }
 
 function skipAll(reason: string): RepoCheck[] {

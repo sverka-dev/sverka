@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { parseGithubRemote } from "../internal/repo-checks.js";
 import { main } from "../index.js";
 import { CaptureWriter } from "./helpers/fixtures.js";
 
@@ -255,4 +256,26 @@ describe("doctor — repo-config checks", () => {
     expect(repo.length).toBe(1);
     expect(repo[0]?.status).toBe("skip");
   });
+});
+
+describe("parseGithubRemote", () => {
+  const cases: readonly (readonly [string, string | null])[] = [
+    ["https://github.com/owner/repo.git", "owner/repo"],
+    ["https://github.com:443/owner/repo.git", "owner/repo"],
+    ["https://alice@github.com/owner/repo.git", "owner/repo"],
+    ["ssh://git@github.com/owner/repo.git", "owner/repo"],
+    ["ssh://git@github.com:22/owner/repo.git", "owner/repo"],
+    ["git@github.com:owner/repo.git", "owner/repo"],
+    ["alice@github.com:owner/repo", "owner/repo"],
+    ["https://github.com/owner/repo/", "owner/repo"],
+    ["https://gitlab.com/mirrors/github.com/owner/repo.git", null],
+    ["https://evilgithub.com/owner/repo.git", null],
+    ["not-a-url", null],
+  ];
+  for (const [url, want] of cases) {
+    it(`parses ${url} -> ${want ?? "null"}`, () => {
+      const got = parseGithubRemote(url);
+      expect(got === null ? null : `${got.owner}/${got.repo}`).toBe(want);
+    });
+  }
 });
