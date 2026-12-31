@@ -204,6 +204,47 @@ describe("compileGithub — job fusion safety", () => {
     );
   });
 
+  it("accepts critical props differing only in key order", () => {
+    // regression: critical-prop comparison must be key-order-insensitive
+    // — authored objects with reordered keys are not semantic divergence
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "check", {
+      command: "echo ok",
+      job: "verify",
+      concurrency: { group: "deploy", cancelInProgress: true } as never,
+    });
+    new ShellStep(p, "deploy", {
+      command: "echo deploy",
+      dependsOn: ["check"],
+      job: "verify",
+      concurrency: { cancelInProgress: true, group: "deploy" } as never,
+    });
+    new Entry(p, "on-push", { trigger: { kind: "push" }, roots: ["deploy"] });
+    const yaml = compileJobs(synthesize(proj));
+    expect(yaml.jobs["verify"]).toBeDefined();
+  });
+
+  it("rejects critical props with a nested value mismatch", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "check", {
+      command: "echo ok",
+      job: "verify",
+      concurrency: { group: "deploy", cancelInProgress: true } as never,
+    });
+    new ShellStep(p, "deploy", {
+      command: "echo deploy",
+      dependsOn: ["check"],
+      job: "verify",
+      concurrency: { group: "deploy", cancelInProgress: false } as never,
+    });
+    new Entry(p, "on-push", { trigger: { kind: "push" }, roots: ["deploy"] });
+    expect(() => compileJobs(synthesize(proj))).toThrow(
+      /disagree on 'concurrency'/,
+    );
+  });
+
   it("rejects pipeline-call steps inside a group", () => {
     const proj = new Project("test");
     const p = new Pipeline(proj, "ci");

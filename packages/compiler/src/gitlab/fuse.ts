@@ -6,6 +6,13 @@
 import type { StepDefinition } from "@sverka/workflow";
 import { GitlabTargetError } from "./errors.js";
 import type { GitlabJob } from "./types.js";
+import {
+  assertUniformCriticalProps,
+  sortKeysDeep,
+  stableJson,
+  topoOrderMembers,
+  transitiveProducers,
+} from "../fusion-core.js";
 
 /**
  * Fuse jobs that share an id (because their steps carry the same `job`
@@ -133,32 +140,6 @@ function validateDependency(
   }
 }
 
-function transitiveProducers(
-  start: string,
-  steps: readonly StepDefinition[],
-): ReadonlySet<string> {
-  const byId = new Map(steps.map((s) => [s.id, s]));
-  const out = new Set<string>();
-  // Explicit stack — deep pipelines must not depend on call-stack depth.
-  const startStep = byId.get(start);
-  // Reverse push order so the pop order matches the original recursive
-  // depth-first traversal — diagnostics keep identifying the same step.
-  const stack = startStep
-    ? startStep.dependencies.map((d) => d.producer).reverse()
-    : [];
-  while (stack.length > 0) {
-    const id = stack.pop()!;
-    if (out.has(id)) continue;
-    out.add(id);
-    const step = byId.get(id);
-    if (!step) continue;
-    for (let i = step.dependencies.length - 1; i >= 0; i--) {
-      stack.push(step.dependencies[i]!.producer);
-    }
-  }
-  return out;
-}
-
 /** Job-level properties a fusion would silently collapse onto the first
  * member — divergence drops a protection one member relied on. */
 const FUSION_CRITICAL_PROPS = [
@@ -181,37 +162,6 @@ const FUSION_CRITICAL_PROPS = [
   "pages",
 ] as const;
 
-function assertMergeable(members: readonly GitlabJob[]): void {
-  const first = members[0]!;
-  for (const prop of FUSION_CRITICAL_PROPS) {
-    const reference = stableJson(first[prop] ?? null);
-    for (const member of members.slice(1)) {
-      if (stableJson(member[prop] ?? null) !== reference) {
-        throw new GitlabTargetError(
-          `job group '${first.id}' members disagree on '${prop}' — fusing them would silently apply one member's ${prop} to all; split the group or align the members`,
-          "LOWER_FAILED",
-        );
-      }
-    }
-  }
-}
-
-function stableJson(value: unknown): string {
-  return JSON.stringify(sortKeysDeep(value));
-}
-
-function sortKeysDeep(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortKeysDeep);
-  if (typeof value === "object" && value !== null) {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([k, v]) => [k, sortKeysDeep(v)]),
-    );
-  }
-  return value;
-}
-
 /** Artifact specs merge across members: paths union. Any divergence in
  * the non-path properties (reports, expireIn, access, when) is a compile
  * error — picking one member's spec would silently drop another's. */
@@ -223,15 +173,13 @@ function mergeArtifacts(
     .map((m) => m.artifacts)
     .filter((a): a is NonNullable<typeof a> => a !== undefined);
   if (specs.length === 0) return undefined;
-  const stable = (value: unknown): string =>
-    JSON.stringify(sortKeysDeep(value));
   const stripPaths = (spec: NonNullable<GitlabJob["artifacts"]>) => {
     const { paths: _paths, ...rest } = spec;
     return rest;
   };
-  const first = stable(stripPaths(specs[0]!));
+  const first = stableJson(stripPaths(specs[0]!));
   for (const spec of specs) {
-    if (stable(stripPaths(spec)) !== first) {
+    if (stableJson(stripPaths(spec)) !== first) {
       throw new GitlabTargetError(
         `job group '${groupId}' members disagree on artifact properties — fusing them would silently drop one member's reports/expiry; split the group or align the members`,
         "LOWER_FAILED",
@@ -251,8 +199,12 @@ function mergeMembers(
     afterScript?: readonly string[] | undefined;
   },
 ): GitlabJob {
-  assertMergeable(members);
-  const ordered = topoOrder(members, steps, jobIdMap);
+  assertUniformCriticalProps(
+    members,
+    FUSION_CRITICAL_PROPS,
+    (m) => new GitlabTargetError(m, "LOWER_FAILED"),
+  );
+  const ordered = topoOrderMembers(members, steps, jobIdMap);
   const first = ordered[0]!;
 
   // Hooks interleave per member: a consumer's setup may read files its
@@ -320,43 +272,4 @@ function mergeMembers(
       : {}),
     ...(Object.keys(variables).length > 0 ? { variables } : {}),
   };
-}
-
-/** Order group members so producers precede their consumers. Members with
- * no internal dependency relation keep their original relative order. */
-function topoOrder(
-  members: readonly GitlabJob[],
-  steps: readonly StepDefinition[],
-  jobIdMap: ReadonlyMap<string, string>,
-): readonly GitlabJob[] {
-  const groupStepIds = steps
-    .filter((s) => jobIdMap.get(s.id) === members[0]!.id)
-    .map((s) => s.id);
-  if (groupStepIds.length !== members.length) {
-    return members;
-  }
-  const byProducer = new Map<string, GitlabJob>();
-  groupStepIds.forEach((id, i) => byProducer.set(id, members[i]!));
-
-  const stepById = new Map(steps.map((s) => [s.id, s]));
-  const groupSet = new Set(groupStepIds);
-  const result: GitlabJob[] = [];
-  const placed = new Set<string>();
-  const pending = [...groupStepIds];
-  let guard = pending.length * pending.length + 1;
-  while (pending.length > 0 && guard-- > 0) {
-    const nextId = pending.find((id) =>
-      stepById
-        .get(id)!
-        .dependencies.every(
-          (d) => !groupSet.has(d.producer) || placed.has(d.producer),
-        ),
-    );
-    if (nextId === undefined) break; // cycle — impossible in a valid DAG
-    result.push(byProducer.get(nextId)!);
-    placed.add(nextId);
-    pending.splice(pending.indexOf(nextId), 1);
-  }
-  for (const id of pending) result.push(byProducer.get(id)!);
-  return result;
 }
