@@ -71,7 +71,7 @@ function git(args: readonly string[], cwd: string): string | null {
 export function parseGithubRemote(
   url: string,
 ): { owner: string; repo: string } | null {
-  const scp = url.match(/^[^@/]+@github\.com:([^/]+)\/([^/]+?)(?:\.git)?\/?$/);
+  const scp = url.match(/^[^@/]+@github\.com:([^/]+)\/([^/]+?)(?:\.git)?\/?$/i);
   if (scp) return { owner: scp[1]!, repo: scp[2]! };
   try {
     const parsed = new URL(url);
