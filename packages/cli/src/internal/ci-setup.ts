@@ -69,13 +69,21 @@ function nodeVersion(root: string): string {
       .engines?.node;
     if (typeof engines === "string" && engines.trim() !== "") {
       const spec = engines.trim();
-      // exact or partial version: "20", "20.11", "20.11.0", "20.x"
-      const exact = /^(\d+)(?:\.(\d+|x))?(?:\.(\d+|x))?$/.exec(spec);
-      if (exact !== null) return exact[1]!;
-      // caret/tilde within one major: "^20", "^20.1.0", "~20"
-      const pinned = /^[~^]\s*(\d+)/.exec(spec);
-      if (pinned !== null) return pinned[1]!;
-      // anything else (>=, ||, *, hyphen ranges) is a floor — run on LTS
+      // Narrow to a major only when the entire spec is one simple version
+      // form — optional v/=/~/^ prefix, digits-or-wildcard components.
+      // Anchored end-to-end: compound ranges (^18 || >=20), open floors
+      // (>=18), hyphen ranges and bare * cannot match and fall to lts/*.
+      const m = /^[v=~^]?\s*(\d+)(?:\.(\d+|x|X|\*))?(?:\.(\d+|x|X|\*))?$/.exec(
+        spec,
+      );
+      if (m !== null) {
+        const wild = (v: string | undefined) =>
+          v === "x" || v === "X" || v === "*";
+        // a wildcard component with a concrete digit after it (20.x.0) is
+        // malformed — not a pin, run on lts/*
+        const malformed = wild(m[2]) && m[3] !== undefined && !wild(m[3]);
+        if (!malformed) return m[1]!;
+      }
     }
   } catch {
     // fall through to lts

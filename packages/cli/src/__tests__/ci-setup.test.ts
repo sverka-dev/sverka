@@ -111,6 +111,24 @@ describe("nodeVersion semantics", () => {
     expect(npmProject("18.x")).toBe("18");
   });
 
+  it("recognizes equivalent pin forms — v/= prefixes and uppercase wildcards", () => {
+    // regression: valid semver pin forms fell through to lts/*
+    expect(npmProject("v20.11.0")).toBe("20");
+    expect(npmProject("=20.11.0")).toBe("20");
+    expect(npmProject("20.X")).toBe("20");
+    expect(npmProject("18.*")).toBe("18");
+  });
+
+  it("compound and malformed specs are not pins — run on lts", () => {
+    // regression: prefix-matching treated "^18.17.0 || >=20.5.0" as pinned
+    // to 18, and malformed 20.x.0 as pinned to 20
+    expect(npmProject("^18.17.0 || >=20.5.0")).toBe("lts/*");
+    expect(npmProject("^26.4 || ^24")).toBe("lts/*");
+    expect(npmProject("18 - 20")).toBe("lts/*");
+    expect(npmProject("*")).toBe("lts/*");
+    expect(npmProject("20.x.0")).toBe("lts/*");
+  });
+
   it("falls back to lts without engines", () => {
     expect(npmProject()).toBe("lts/*");
   });
