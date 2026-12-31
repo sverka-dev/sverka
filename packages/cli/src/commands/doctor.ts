@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import type { GlobalFlags, OutputWriter } from "../types.js";
 import { ExitCode } from "../types.js";
+import { checkRepoConfig } from "../internal/repo-checks.js";
 
 interface DoctorCheck {
   name: string;
@@ -25,7 +26,12 @@ export async function doctorCommand(
     runCheck("git", "git", true),
   ];
 
-  const allOk = checks.every((c) => !c.required || c.status === "ok");
+  const repoChecks = checkRepoConfig(global.root);
+  const repoFailing = repoChecks.filter((c) => c.status === "fail");
+
+  const allOk =
+    checks.every((c) => !c.required || c.status === "ok") &&
+    repoFailing.length === 0;
   const exitCode = allOk ? ExitCode.Success : ExitCode.RuntimeError;
 
   const durationMs = Date.now() - start;
@@ -33,7 +39,13 @@ export async function doctorCommand(
     output.writeLine(
       JSON.stringify({
         command: "doctor",
-        data: { checks, allOk },
+        data: {
+          checks: [
+            ...checks.map((c) => ({ ...c, section: "env" })),
+            ...repoChecks,
+          ],
+          allOk,
+        },
         durationMs,
       }),
     );
@@ -42,6 +54,19 @@ export async function doctorCommand(
     for (const check of checks) {
       const version = check.version ? `v${check.version}` : "NOT FOUND";
       output.writeLine(`  ${check.name}: ${version}`);
+    }
+    const repoOk = repoChecks.filter((c) => c.status === "ok");
+    const repoSkip = repoChecks.filter((c) => c.status === "skip");
+    if (repoOk.length > 0 || repoFailing.length > 0) {
+      output.writeLine("Repository configuration:");
+      for (const check of repoChecks) {
+        if (check.status === "skip") continue;
+        const mark = check.status === "ok" ? "ok" : "FAIL";
+        output.writeLine(`  ${check.name}: ${mark} — ${check.detail}`);
+      }
+    }
+    for (const skip of repoSkip) {
+      output.writeLine(`  repo-config: skipped — ${skip.detail}`);
     }
     output.writeLine(allOk ? "All checks passed." : "Some checks failed.");
   }

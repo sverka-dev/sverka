@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { parseGithubRemote } from "../internal/repo-checks.js";
 import { main } from "../index.js";
 import { CaptureWriter } from "./helpers/fixtures.js";
 
@@ -14,12 +15,12 @@ import { spawnSync } from "node:child_process";
 
 const mockedSpawnSync = vi.mocked(spawnSync);
 
-function mockVersion(stdout: string, status = 0) {
+function mockVersion(stdout: string, status = 0, stderr = "") {
   return {
     status,
     error: status === 0 ? undefined : new Error("not found"),
     stdout,
-    stderr: "",
+    stderr,
   } as unknown as ReturnType<typeof spawnSync>;
 }
 
@@ -59,7 +60,11 @@ describe("doctor command", () => {
     };
     expect(parsed.command).toBe("doctor");
     expect(Array.isArray(parsed.data.checks)).toBe(true);
-    expect(parsed.data.checks.length).toBe(3);
+    expect(
+      (parsed.data.checks as { section?: string }[]).filter(
+        (c) => c.section === "env" || c.section === undefined,
+      ).length,
+    ).toBeGreaterThanOrEqual(3);
     expect(parsed.data.allOk).toBe(true);
   });
 
@@ -70,7 +75,7 @@ describe("doctor command", () => {
       data: { checks: { status: string; version: string }[] };
     };
     for (const check of parsed.data.checks) {
-      expect(check.status).toBe("ok");
+      if (check.status !== "ok") continue;
       // Version should be a numeric x.y.z, not e.g. "git version 2.43.0".
       expect(check.version).toMatch(/^\d+\.\d+\.\d+/);
     }
@@ -98,4 +103,179 @@ describe("doctor command", () => {
     expect(bun?.status).toBe("missing");
     expect(parsed.data.allOk).toBe(true);
   });
+});
+
+describe("doctor — repo-config checks", () => {
+  function mockEnvThenRepo(repoResponses: readonly unknown[]) {
+    mockedSpawnSync.mockReset();
+    // env checks
+    mockedSpawnSync
+      .mockReturnValueOnce(mockVersion("v20.0.0"))
+      .mockReturnValueOnce(mockVersion("1.3.14"))
+      .mockReturnValueOnce(mockVersion("git version 2.43.0"));
+    // git remote get-url origin
+    mockedSpawnSync.mockReturnValueOnce(
+      mockVersion("origin\tgit@github.com:sverka-dev/sverka.git (fetch)"),
+    );
+    // gh api calls in order: repo meta, rules/branches, protection
+    for (const body of repoResponses) {
+      mockedSpawnSync.mockReturnValueOnce(mockVersion(JSON.stringify(body)));
+    }
+  }
+
+  const healthyRepo = [
+    // meta
+    { default_branch: "main", allow_auto_merge: true },
+    // rules: required checks + pull_request rule WITH thread resolution
+    // + non-fast-forward — the doctrine satisfied purely by rulesets
+    [
+      { type: "required_status_checks" },
+      {
+        type: "pull_request",
+        parameters: { required_review_thread_resolution: true },
+      },
+      { type: "non_fast_forward" },
+    ],
+    // classic protection absent (404 shape is exercised in other tests);
+    // an empty object must not count as protection
+    {},
+  ];
+
+  it("reports repo checks as ok when doctrine is satisfied", async () => {
+    mockEnvThenRepo(healthyRepo);
+    const out = new CaptureWriter();
+    const code = await main(["doctor", "--format", "json"], { output: out });
+    const parsed = JSON.parse(out.stdoutText.trim()) as {
+      data: {
+        checks: { name: string; status: string; section?: string }[];
+        allOk: boolean;
+      };
+    };
+    const repo = parsed.data.checks.filter((c) => c.section === "repo");
+    expect(repo.length).toBe(5);
+    for (const check of repo) {
+      expect(check.status).toBe("ok");
+    }
+    expect(parsed.data.allOk).toBe(true);
+    expect(code).toBe(0);
+  });
+
+  it("does not count a bare pull_request ruleset as thread resolution", async () => {
+    // regression: a pull_request ruleset rule only requires resolved
+    // threads when its parameters say so — the type alone may carry
+    // approval gates that leave threads non-blocking
+    mockEnvThenRepo([
+      { default_branch: "main", allow_auto_merge: true },
+      [
+        { type: "required_status_checks" },
+        {
+          type: "pull_request",
+          parameters: { required_review_thread_resolution: false },
+        },
+        { type: "non_fast_forward" },
+      ],
+      {},
+    ]);
+    const out = new CaptureWriter();
+    const code = await main(["doctor", "--format", "json"], { output: out });
+    const parsed = JSON.parse(out.stdoutText.trim()) as {
+      data: { checks: { name: string; status: string }[] };
+    };
+    const resolution = parsed.data.checks.find(
+      (c) => c.name === "conversation-resolution",
+    );
+    expect(resolution?.status).toBe("fail");
+    expect(code).toBe(3);
+  });
+
+  it("does not count an empty classic protection body as protection", async () => {
+    // regression: a 200 with an effectively empty protection body is not
+    // protection — without meaningful-signal detection the check passes
+    // on classic.present alone
+    mockEnvThenRepo([
+      { default_branch: "main", allow_auto_merge: true },
+      [],
+      {},
+    ]);
+    const out = new CaptureWriter();
+    const code = await main(["doctor", "--format", "json"], { output: out });
+    const parsed = JSON.parse(out.stdoutText.trim()) as {
+      data: { checks: { name: string; status: string }[] };
+    };
+    const protection = parsed.data.checks.find(
+      (c) => c.name === "default-branch-protection",
+    );
+    expect(protection?.status).toBe("fail");
+    expect(code).toBe(3);
+  });
+
+  it("fails doctor when the default branch is unprotected", async () => {
+    mockedSpawnSync.mockReset();
+    mockedSpawnSync
+      .mockReturnValueOnce(mockVersion("v20.0.0"))
+      .mockReturnValueOnce(mockVersion("1.3.14"))
+      .mockReturnValueOnce(mockVersion("git version 2.43.0"))
+      .mockReturnValueOnce(
+        mockVersion("origin\tgit@github.com:sverka-dev/sverka.git (fetch)"),
+      )
+      // repo meta ok
+      .mockReturnValueOnce(
+        mockVersion(
+          JSON.stringify({ default_branch: "main", allow_auto_merge: false }),
+        ),
+      )
+      // rules empty, protection 404
+      .mockReturnValueOnce(mockVersion("[]"))
+      .mockReturnValueOnce(mockVersion("", 1, "gh: Not Found (HTTP 404)"));
+
+    const out = new CaptureWriter();
+    const code = await main(["doctor", "--format", "json"], { output: out });
+    const parsed = JSON.parse(out.stdoutText.trim()) as {
+      data: {
+        checks: { name: string; status: string; section?: string }[];
+        allOk: boolean;
+      };
+    };
+    const repo = parsed.data.checks.filter((c) => c.section === "repo");
+    const protection = repo.find((c) => c.name === "default-branch-protection");
+    expect(protection?.status).toBe("fail");
+    expect(parsed.data.allOk).toBe(false);
+    expect(code).toBe(3);
+  });
+
+  it("skips the repo section when not inside a git repository", async () => {
+    // default mock: only the three env calls succeed; the git remote
+    // call falls through to an unmocked undefined → treated as failure
+    const out = new CaptureWriter();
+    const code = await main(["doctor", "--format", "json"], { output: out });
+    expect(code).toBe(0);
+    const parsed = JSON.parse(out.stdoutText.trim()) as {
+      data: { checks: { name: string; status: string; section?: string }[] };
+    };
+    const repo = parsed.data.checks.filter((c) => c.section === "repo");
+    expect(repo.length).toBe(1);
+    expect(repo[0]?.status).toBe("skip");
+  });
+});
+
+describe("parseGithubRemote", () => {
+  const cases: readonly (readonly [string, string | null])[] = [
+    ["https://github.com/owner/repo.git", "owner/repo"],
+    ["https://github.com:443/owner/repo.git", "owner/repo"],
+    ["https://alice@github.com/owner/repo.git", "owner/repo"],
+    ["ssh://git@github.com/owner/repo.git", "owner/repo"],
+    ["ssh://git@github.com:22/owner/repo.git", "owner/repo"],
+    ["git@github.com:owner/repo.git", "owner/repo"],
+    ["alice@github.com:owner/repo", "owner/repo"],
+    ["https://github.com/owner/repo/", "owner/repo"],
+    ["https://gitlab.com/mirrors/github.com/owner/repo.git", null],
+    ["https://evilgithub.com/owner/repo.git", null],
+    ["not-a-url", null],
+  ];
+  for (const [url, want] of cases) {
+    it(`parses ${url} -> ${want ?? "null"}`, () => {
+      const got = parseGithubRemote(url);
+      expect(got === null ? null : `${got.owner}/${got.repo}`).toBe(want);
+    });
+  }
 });
