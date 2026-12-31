@@ -1,3 +1,14 @@
+## 0.2.52 (2026-12-31)
+
+### 🩹 Fixes
+
+- **cli:** @sverka/cli manifest carries repository — provenance validation requires it ([#467](https://github.com/sverka-dev/sverka/pull/467))
+
+### ❤️ Thank You
+
+- Devin AI
+- Petr Plenkov @ThePlenkov
+
 ## 0.2.51 (2026-12-31)
 
 ### 🩹 Fixes
