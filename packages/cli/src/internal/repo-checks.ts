@@ -70,7 +70,7 @@ export function parseGithubRemote(
   // the host must BE github.com — a mirror path like
   // gitlab.com/mirrors/github.com/owner/repo is not a GitHub remote
   const match = url.match(
-    /^(?:https?:\/\/|ssh:\/\/git@|git@)github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?\/?$/,
+    /^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/git@|git@)github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?\/?$/,
   );
   if (!match) return null;
   return { owner: match[1]!, repo: match[2]! };
@@ -194,12 +194,20 @@ export function checkRepoConfig(cwd: string): RepoCheck[] {
       };
       // a 200 with an effectively empty body is not protection: require
       // at least one enforcing signal before counting it
+      const extended = parsed as {
+        lock_branch?: { enabled?: boolean };
+        required_linear_history?: { enabled?: boolean };
+        required_signatures?: { enabled?: boolean };
+      };
       const meaningful =
         parsed.required_status_checks != null ||
         parsed.required_pull_request_reviews != null ||
         parsed.required_conversation_resolution?.enabled === true ||
         parsed.enforce_admins?.enabled === true ||
-        parsed.restrictions != null;
+        parsed.restrictions != null ||
+        extended.required_linear_history?.enabled === true ||
+        extended.required_signatures?.enabled === true ||
+        extended.lock_branch?.enabled === true;
       classic = {
         present: meaningful,
         requiredChecks:
