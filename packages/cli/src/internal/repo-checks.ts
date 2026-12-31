@@ -123,7 +123,15 @@ export function checkRepoConfig(cwd: string): RepoCheck[] {
     // pushurl, and the insteadOf-expanded form. The literal covers
     // proxied sandboxes (rewrite masks github.com in display commands);
     // the expansion covers user aliases (gh:owner/repo → github.com).
+    // Order matters: the expanded fetch URL is what git actually talks
+    // to — it wins over literals and push URLs, so a fork pushurl never
+    // outranks the project's real fetch identity. Literals still matter:
+    // in proxied sandboxes the expansion rewrites github.com away.
     const candidates: string[] = [];
+    const expanded = git(["remote", "get-url", remote], cwd);
+    if (expanded !== null && expanded.trim() !== "") {
+      candidates.push(expanded.trim());
+    }
     for (const key of ["url", "pushurl"]) {
       const values = git(
         ["config", "--get-all", `remote.${remote}.${key}`],
@@ -137,10 +145,6 @@ export function checkRepoConfig(cwd: string): RepoCheck[] {
             .filter((v) => v !== ""),
         );
       }
-    }
-    const expanded = git(["remote", "get-url", remote], cwd);
-    if (expanded !== null && expanded.trim() !== "") {
-      candidates.push(expanded.trim());
     }
     for (const candidate of candidates) {
       coords = parseGithubRemote(candidate);
