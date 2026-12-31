@@ -1,3 +1,28 @@
+## 0.2.50 (2026-12-31)
+
+### 🚀 Features
+
+- **cli:** @sverka/cli scoped alias — revive the namespace package in the release cycle ([#453](https://github.com/sverka-dev/sverka/pull/453), [#319](https://github.com/sverka-dev/sverka/issues/319))
+- **cli:** sverka doctor repo-config checks — verify the merge doctrine ([#457](https://github.com/sverka-dev/sverka/pull/457))
+- **cli:** stream step progress to stderr in structured formats ([#462](https://github.com/sverka-dev/sverka/pull/462))
+- **compiler:** job fusion — group hint compiles steps into one CI job ([#445](https://github.com/sverka-dev/sverka/pull/445))
+- **compiler:** job fusion for the gitlab target — parity with github ([#450](https://github.com/sverka-dev/sverka/pull/450))
+
+### 🩹 Fixes
+
+- **ci:** unblock the release pipeline — bot pushes cannot pass protection ([#463](https://github.com/sverka-dev/sverka/pull/463))
+- **cli:** engines.node is a compatibility floor, not a version pin ([#461](https://github.com/sverka-dev/sverka/pull/461))
+- **compiler:** namespace job hints through call expansion — closes #451 ([#454](https://github.com/sverka-dev/sverka/pull/454), [#451](https://github.com/sverka-dev/sverka/issues/451))
+- **compiler:** reject cache-divergent job groups in the github target — closes #449 ([#456](https://github.com/sverka-dev/sverka/pull/456), [#449](https://github.com/sverka-dev/sverka/issues/449))
+- **deps:** override minimatch to 11.0.31 — close GHSA-p9q2-3w37-w9wr ([#446](https://github.com/sverka-dev/sverka/pull/446))
+- **deps:** override @isaacs/nonrecursive-glob-match — close GHSA-69rp-mmxg-f33g ([#458](https://github.com/sverka-dev/sverka/pull/458))
+- **sdk,verification:** package-manager precedence by root proximity — pilot item 4 ([#459](https://github.com/sverka-dev/sverka/pull/459))
+
+### ❤️ Thank You
+
+- Devin AI
+- Petr Plenkov @ThePlenkov
+
 ## 0.2.49 (2026-12-01)
 
 ### 🚀 Features
