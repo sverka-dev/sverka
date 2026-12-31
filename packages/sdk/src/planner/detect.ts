@@ -203,11 +203,15 @@ export function detectPackageManagers(
   // package manager whose lockfile sits closest to the project root owns
   // the root scripts — a nested component's lockfile (say
   // packages/tui/bun.lock) must not shadow the root package-lock.json.
-  // Entries without a lockfile carry only manifest or field evidence;
-  // treat them as root-level rather than pushing them behind every
-  // nested lockfile.
+  // Depth comes from the shallowest evidence path, not the stored
+  // lockfile: collection keeps the first-seen lockfile per manager, so
+  // input order would otherwise decide precedence when a manager owns
+  // lockfiles at several depths. Manifest-only entries carry their
+  // manifest path as evidence, so a nested component's toolchain stops
+  // tying root-level managers. The packageManager-field pseudo-evidence
+  // ("package.json#packageManager") is root-level by definition.
   const depth = (pm: DetectedPackageManager): number =>
-    pm.lockfile === null ? 0 : pm.lockfile.split("/").length - 1;
+    Math.min(...pm.evidence.map((p) => p.split("/").length - 1));
   return [...byName.values()].sort(
     (a, b) => depth(a) - depth(b) || a.name.localeCompare(b.name),
   );
