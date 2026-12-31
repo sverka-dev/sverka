@@ -1,3 +1,14 @@
+## 0.2.51 (2026-12-31)
+
+### 🩹 Fixes
+
+- **cli:** doctor reads remote URLs from git config — insteadOf rewriting masks github.com ([#466](https://github.com/sverka-dev/sverka/pull/466))
+
+### ❤️ Thank You
+
+- Devin AI
+- Petr Plenkov @ThePlenkov
+
 ## 0.2.50 (2026-12-31)
 
 ### 🚀 Features
