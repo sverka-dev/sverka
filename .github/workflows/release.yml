@@ -48,15 +48,25 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          # secrets.GITHUB_TOKEN authenticates as github-actions[bot], which
+          # cannot be a ruleset bypass actor (the app is not org-installed) —
+          # branch protection would reject the release push. RELEASE_TOKEN is
+          # a PAT of an org admin; admins bypass by the ruleset's design.
+          # The token must NOT live in the remote URL: build and test execute
+          # dependency code in this job, and a persisted org-admin credential
+          # would be one supply-chain step away from bypassing main's
+          # protection. The helper reads it from an env var that only the
+          # push step carries.
+          # the $ must reach git verbatim: the helper is a fragment git
+          # evaluates at push time, when RELEASE_PUSH_TOKEN exists
+          # shellcheck disable=SC2016
+          git config credential.helper '!f() { echo "username=x-access-token"; echo "password=$RELEASE_PUSH_TOKEN"; }; f'
           # Queued runs checkout the SHA of their push event, which may be
           # behind main's tip — the release push would then be rejected as
           # non-fast-forward. Catch up first; ff-only fails loudly if the
           # checkout somehow diverged.
           git fetch origin main
           git merge --ff-only origin/main
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - run: ./node_modules/.bin/nx run-many -t lint build test --exclude=skills-*,pack-skills-*
         env:
@@ -129,6 +139,9 @@ jobs:
         run: ./node_modules/.bin/nx release changelog "$(node -p "require('./packages/cli/package.json').version")"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Only this step pushes — the credential helper above reads the
+          # admin PAT exclusively here, so build/test processes never see it.
+          RELEASE_PUSH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
 
       # Rewrite workspace:* -> ^<version> in the working tree only (the release
       # commit already pushed). Restored after publish.
@@ -179,21 +192,39 @@ jobs:
                 # leave the version registered without a tarball — which breaks
                 # `npm i sverka` for everyone. Retry, then verify the tarball is
                 # actually fetchable.
+                publog=$(mktemp)
                 for attempt in 1 2 3; do
-                  if npm publish "./$dir" --access public --provenance; then
+                  # no pipe-to-tee here: without pipefail the pipeline's
+                  # status is tee's, and a failed publish would look
+                  # successful. Capture to the log, mirror it after.
+                  if npm publish "./$dir" --access public --provenance >"$publog" 2>&1; then
+                    cat "$publog"
                     published=1
                     break
                   fi
+                  cat "$publog"
                   if [ "$attempt" -lt 3 ]; then
                     echo "::warning::publish attempt $attempt failed for $name@$version — retrying"
                     sleep 10
                   fi
                 done
                 if [ "$published" -ne 1 ]; then
+                  # The scoped alias needs a one-time trusted-publisher
+                  # bootstrap that only the npm owner can perform; until then
+                  # its publish always fails auth-shaped. Downgrade ONLY that
+                  # shape — any other failure (tarball registered-but-broken,
+                  # registry errors, post-bootstrap regressions) stays hard.
+                  if [ "$name" = "@sverka/cli" ] && grep -qiE 'ENEEDAUTH|E401|401 Unauthorized|You must be logged in|authenticate' "$publog"; then
+                    echo "::warning::could not publish $name@$version — run the one-time bootstrap: npm trust github @sverka/cli --file release.yml --repo sverka-dev/sverka --allow-publish"
+                    rm -f "$publog"
+                    continue
+                  fi
+                  rm -f "$publog"
                   echo "::error::could not publish $name@$version"
                   failed=1
                   continue
                 fi
+                rm -f "$publog"
               fi
               # A version is not served instantly — the registry (and its
               # CDN) needs a moment to publish the tarball. Probe over a few
