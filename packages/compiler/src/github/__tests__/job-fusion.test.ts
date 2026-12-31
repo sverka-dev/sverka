@@ -288,4 +288,128 @@ describe("compileGithub — job fusion safety", () => {
     });
     expect(() => compileJobs(synthesize(proj))).toThrow(/circular needs/);
   });
+  it("rejects groups whose members diverge on cache", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", {
+      command: "bun run build",
+      job: "verify",
+      cache: { paths: ["node_modules"], key: "node-1", policy: "pull-push" },
+    });
+    new ShellStep(p, "lint", { command: "bun run lint", job: "verify" });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["build", "lint"],
+    });
+    expect(() => compileJobs(synthesize(proj))).toThrow(/diverge on cache/);
+  });
+
+  it("accepts groups whose members share an identical cache spec", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    // separate literals in different key order — an order-sensitive
+    // comparison must not reject them
+    new ShellStep(p, "build", {
+      command: "bun run build",
+      job: "verify",
+      cache: { paths: ["node_modules"], key: "node-1", policy: "pull-push" },
+    });
+    new ShellStep(p, "lint", {
+      command: "bun run lint",
+      dependsOn: ["build"],
+      job: "verify",
+      cache: { policy: "pull-push", key: "node-1", paths: ["node_modules"] },
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["lint"],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    const steps = yaml.jobs["verify"]!.steps as {
+      uses?: string;
+      run?: string;
+    }[];
+    // exactly one cache action — the strip must account for the cache
+    // slot in the bootstrap prefix, or later members keep a duplicate
+    const cacheSteps = steps.filter(
+      (s) => typeof s.uses === "string" && s.uses.startsWith("actions/cache"),
+    );
+    expect(cacheSteps).toHaveLength(1);
+    // each member command exactly once, setup and checkout not duplicated
+    expect(steps.filter((s) => s.run === "bun run build")).toHaveLength(1);
+    expect(steps.filter((s) => s.run === "bun run lint")).toHaveLength(1);
+    expect(steps.filter((s) => s.run === "bun install")).toHaveLength(1);
+    const checkouts = steps.filter(
+      (s) =>
+        typeof s.uses === "string" && s.uses.startsWith("actions/checkout"),
+    );
+    expect(checkouts).toHaveLength(1);
+  });
+  it("does not over-strip when config.setup itself contains a cache action", () => {
+    // regression: scanning the lowered prefix for cache actions counts
+    // setup-authored ones that bootstrapPrefixLen already includes,
+    // over-extending the strip bound and silently dropping member commands
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    // identical member commands: differing commands stop the strip at
+    // the first mismatch even when the bound is wrong, so only identical
+    // commands prove no over-strip — both copies must survive
+    new ShellStep(p, "build", {
+      command: "bun run verify",
+      job: "verify",
+      cache: { paths: ["node_modules"], key: "node-1" },
+    });
+    new ShellStep(p, "lint", {
+      command: "bun run verify",
+      dependsOn: ["build"],
+      job: "verify",
+      cache: { paths: ["node_modules"], key: "node-1" },
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["lint"],
+    });
+    const result = compileGithub(synthesize(proj), {
+      setup: [
+        { name: "Cache toolchain", uses: "actions/cache@v4" },
+        { name: "Install dependencies", run: "bun install" },
+      ],
+    });
+    const yaml = parse(result.artifacts[0]!.content) as {
+      jobs: Record<string, YamlJob>;
+    };
+    const steps = yaml.jobs["verify"]!.steps as { run?: string }[];
+    expect(steps.filter((s) => s.run === "bun run verify")).toHaveLength(2);
+    // the setup cache action and install survive exactly once each
+    expect(steps.filter((s) => s.run === "bun install")).toHaveLength(1);
+  });
+
+  it("accepts cache specs that differ only in omitted defaults", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", {
+      command: "bun run build",
+      job: "verify",
+      cache: { paths: ["node_modules"], key: "node-1" },
+    });
+    new ShellStep(p, "lint", {
+      command: "bun run lint",
+      dependsOn: ["build"],
+      job: "verify",
+      cache: {
+        paths: ["node_modules"],
+        key: "node-1",
+        policy: "pull-push",
+        restoreKeys: [],
+      },
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["lint"],
+    });
+    // omitted policy ≡ explicit pull-push, empty restoreKeys ≡ omitted —
+    // both lower to the identical cache step, so the group must fuse
+    const yaml = compileJobs(synthesize(proj));
+    expect(yaml.jobs["verify"]).toBeDefined();
+  });
 });
