@@ -227,7 +227,18 @@ function findEntry(
   pmNames: PmName[],
   rootPkg: Record<string, unknown> | null,
 ): ResolvedCheck | null {
-  for (const entry of TABLE) {
+  // Iterate the context's package managers in preference order (the
+  // planner sorts them by root proximity) rather than table order — in a
+  // mixed monorepo the root lockfile's manager must win over a nested
+  // component's, whatever order TABLE entries happen to be written in.
+  const ranked = [...TABLE].sort((a, b) => {
+    const rank = (e: TableEntry): number => {
+      const idx = pmNames.findIndex((pm) => e.packageManagers.includes(pm));
+      return idx === -1 ? pmNames.length : idx;
+    };
+    return rank(a) - rank(b);
+  });
+  for (const entry of ranked) {
     if (entry.checkId !== check.checkId) continue;
     if (KNOWN_REASONS.has(check.reason) && entry.reason !== check.reason)
       continue;

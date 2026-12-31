@@ -162,15 +162,16 @@ describe("createBuiltinResolver — unknown / unmatched", () => {
 });
 
 describe("createBuiltinResolver — multiple package managers", () => {
-  it("first matching entry in table order wins (bun before cargo)", () => {
+  it("the context's package-manager order wins over table order", () => {
     const r = resolver.resolve(
       makeCheck("test"),
       makeContext(["cargo", "bun"]),
     );
     expect(r).not.toBeNull();
-    // Node entries come before cargo in table order, so bun wins.
+    // The planner sorts package managers by root proximity; cargo is
+    // first here, so the cargo entry wins regardless of table order.
     expect((r!.step.operations[0] as { command: string }).command).toBe(
-      "bun run test",
+      "cargo test",
     );
   });
 
@@ -238,5 +239,28 @@ describe("custom CheckResolver", () => {
     );
     expect(r!.outputs).toHaveLength(1);
     expect(r!.outputs[0]!.format).toBe("sarif");
+  });
+});
+
+describe("createBuiltinResolver — mixed monorepo pm precedence", () => {
+  it("prefers the context's first package manager over table order", () => {
+    // regression: bro carries a root package-lock.json plus a nested
+    // packages/acp/tui/bun.lock — the planner ranks npm first by root
+    // proximity, and resolution must honor that order instead of the
+    // table's bun-first entry order
+    const ctx = makeContext(["npm", "bun"]);
+    const r = resolver.resolve(makeCheck("typecheck"), ctx);
+    expect(r).not.toBeNull();
+    expect((r!.step.operations[0] as { command: string }).command).toBe(
+      "npm run typecheck",
+    );
+  });
+
+  it("still resolves bun when bun is the preferred manager", () => {
+    const ctx = makeContext(["bun", "npm"]);
+    const r = resolver.resolve(makeCheck("typecheck"), ctx);
+    expect((r!.step.operations[0] as { command: string }).command).toBe(
+      "bun run typecheck",
+    );
   });
 });
