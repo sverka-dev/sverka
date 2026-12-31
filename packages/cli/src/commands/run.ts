@@ -627,6 +627,31 @@ interface RunContext {
   snapshotStore?: SnapshotStore | undefined;
 }
 
+/** One compact stderr line per step lifecycle event, or null for
+ * events not worth streaming (pending/ready noise). */
+function progressLine(event: RunEvent): string | null {
+  const e = event as {
+    type: string;
+    stepId?: string;
+    durationMs?: number;
+    error?: string;
+  };
+  switch (e.type) {
+    case "step-started":
+      return `› ${e.stepId ?? "?"} started`;
+    case "step-succeeded":
+      return `✓ ${e.stepId ?? "?"} (${Math.round((e.durationMs ?? 0) / 1000)}s)`;
+    case "step-failed":
+      return `✗ ${e.stepId ?? "?"} FAILED (${Math.round((e.durationMs ?? 0) / 1000)}s)`;
+    case "step-skipped":
+      return `- ${e.stepId ?? "?"} skipped`;
+    case "step-cache-hit":
+      return `✓ ${e.stepId ?? "?"} (cache)`;
+    default:
+      return null;
+  }
+}
+
 async function consumeEvents(
   engine: ReturnType<typeof createEngine>,
   plan: ReturnType<typeof bindRunPlan>,
@@ -702,6 +727,13 @@ async function consumeEvents(
     });
   }
 
+  // Structured formats emit no renderer output — stdout carries the
+  // machine-readable report at the end. But a long run must not be
+  // silent: agents consuming --format json otherwise sit blind for
+  // minutes. Progress lines go to stderr, keeping the stdout contract
+  // byte-clean.
+  const streamProgress = renderer === null && !isHtml && !global.quiet;
+
   for await (const event of engine.run({
     plan,
     workspace: ctx.workspace,
@@ -713,6 +745,10 @@ async function consumeEvents(
   })) {
     events.push(event);
     renderer?.onEvent(event);
+    if (streamProgress) {
+      const line = progressLine(event);
+      if (line !== null) output.errorLine(line);
+    }
     if ((event as { type: string }).type === "run-completed") {
       runStatus = (event as { status: string }).status;
     }

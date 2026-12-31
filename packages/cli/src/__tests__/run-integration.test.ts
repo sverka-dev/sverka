@@ -231,6 +231,51 @@ describe("run command — format and evaluate", () => {
     expect(typeof build.stderr).toBe("string");
   });
 
+  it("streams step progress to stderr in json mode while stdout stays clean", async () => {
+    // regression: a long json run used to be silent until the final
+    // report — agents consuming stdout sat blind for minutes
+    const dir = getDir();
+    const CONFIG = `import { Project, Pipeline, ShellStep, Entry } from "@sverka/workflow";
+const proj = new Project("myproj");
+const pipeline = new Pipeline(proj, "ci");
+new ShellStep(pipeline, "build", { command: "echo build", runtime: { shell: "sh" } });
+new Entry(pipeline, "on-push", { trigger: { kind: "push" }, roots: ["build"] });
+export default proj;
+`;
+    await writefile(dir, "sverka.config.ts", CONFIG);
+
+    const out = new CaptureWriter();
+    const code = await main(["run", "--root", dir, "--format", "json"], {
+      output: out,
+    });
+
+    expect(code).toBe(0);
+    // stderr carries per-step lifecycle lines
+    expect(out.stderrText).toContain("ci/build");
+    expect(out.stderrText).toMatch(/✓ ci\/build/);
+    // stdout remains byte-clean parseable JSON
+    const json = JSON.parse(out.stdoutText);
+    expect(json.data.steps[0].status).toBe("succeeded");
+  });
+
+  it("does not stream progress lines in quiet mode", async () => {
+    const dir = getDir();
+    const CONFIG = `import { Project, Pipeline, ShellStep, Entry } from "@sverka/workflow";
+const proj = new Project("myproj");
+const pipeline = new Pipeline(proj, "ci");
+new ShellStep(pipeline, "build", { command: "echo build", runtime: { shell: "sh" } });
+new Entry(pipeline, "on-push", { trigger: { kind: "push" }, roots: ["build"] });
+export default proj;
+`;
+    await writefile(dir, "sverka.config.ts", CONFIG);
+
+    const out = new CaptureWriter();
+    await main(["run", "--root", dir, "--format", "json", "--quiet"], {
+      output: out,
+    });
+    expect(out.stderrText).not.toMatch(/✓ ci\/build/);
+  });
+
   it("failing step JSON entry has stdout/stderr/exitCode", async () => {
     const dir = getDir();
     const FAILING_CONFIG = `import { Project, Pipeline, ShellStep, Entry } from "@sverka/workflow";
