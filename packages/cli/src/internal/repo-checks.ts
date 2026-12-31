@@ -16,6 +16,9 @@ export interface RepoCheck {
 interface GhResult {
   ok: boolean;
   stdout: string;
+  /** Why the call failed, for honest skip/ detail messages. */
+  failure?: "not-installed" | "not-authenticated" | "request-failed";
+  stderr?: string;
 }
 
 function gh(args: readonly string[]): GhResult {
@@ -25,12 +28,23 @@ function gh(args: readonly string[]): GhResult {
       encoding: "utf8",
       timeout: 15000,
     });
-    return {
-      ok: result.status === 0 && !result.error,
-      stdout: (result.stdout ?? "").trim(),
-    };
+    const stdout = (result.stdout ?? "").trim();
+    const stderr = (result.stderr ?? "").trim();
+    if (result.status === 0 && !result.error) {
+      return { ok: true, stdout };
+    }
+    const errno = (result.error as NodeJS.ErrnoException | undefined)?.code;
+    let failure: GhResult["failure"] = "request-failed";
+    if (errno === "ENOENT") {
+      failure = "not-installed";
+    } else if (
+      /not logged into|authentication required|gh auth login/i.test(stderr)
+    ) {
+      failure = "not-authenticated";
+    }
+    return { ok: false, stdout, failure, stderr };
   } catch {
-    return { ok: false, stdout: "" };
+    return { ok: false, stdout: "", failure: "request-failed" };
   }
 }
 
@@ -53,7 +67,11 @@ function git(args: readonly string[], cwd: string): string | null {
 export function parseGithubRemote(
   url: string,
 ): { owner: string; repo: string } | null {
-  const match = url.match(/github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?$/);
+  // the host must BE github.com — a mirror path like
+  // gitlab.com/mirrors/github.com/owner/repo is not a GitHub remote
+  const match = url.match(
+    /^(?:https?:\/\/|ssh:\/\/git@|git@)github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?\/?$/,
+  );
   if (!match) return null;
   return { owner: match[1]!, repo: match[2]! };
 }
@@ -70,13 +88,21 @@ function skipAll(reason: string): RepoCheck[] {
 }
 
 export function checkRepoConfig(cwd: string): RepoCheck[] {
-  const remote = git(["remote", "get-url", "origin"], cwd);
-  if (remote === null) {
-    return skipAll("not a git repository or no origin remote");
+  const remotes = git(["remote", "-v"], cwd);
+  if (remotes === null) {
+    return skipAll("not a git repository or no remotes");
   }
-  const coords = parseGithubRemote(remote);
+  // any remote may be the GitHub one — origin is the common case but
+  // forks often carry upstream mirrors under other names
+  let coords: { owner: string; repo: string } | null = null;
+  for (const line of remotes.split("\n")) {
+    const url = line.split(/\s+/)[1];
+    if (url === undefined) continue;
+    coords = parseGithubRemote(url);
+    if (coords !== null) break;
+  }
   if (coords === null) {
-    return skipAll("origin is not a github.com remote");
+    return skipAll("no github.com remote configured");
   }
   const { owner, repo } = coords;
 
@@ -84,7 +110,16 @@ export function checkRepoConfig(cwd: string): RepoCheck[] {
   // same way, so probe once with the lightest endpoint.
   const repoInfo = gh([`repos/${owner}/${repo}`]);
   if (!repoInfo.ok) {
-    return skipAll("gh CLI missing or not authenticated");
+    if (repoInfo.failure === "not-installed") {
+      return skipAll("gh CLI is not installed");
+    }
+    if (repoInfo.failure === "not-authenticated") {
+      return skipAll("gh CLI is not authenticated (gh auth login)");
+    }
+    const detail = repoInfo.stderr?.split("\n")[0]?.slice(0, 120);
+    return skipAll(
+      `repository metadata request failed${detail ? `: ${detail}` : ""}`,
+    );
   }
 
   let defaultBranch = "main";
@@ -104,14 +139,26 @@ export function checkRepoConfig(cwd: string): RepoCheck[] {
   // applies to the branch (but not classic protection, which is probed
   // separately). Either source satisfies a doctrine requirement.
   const branchRules = gh([
-    `repos/${owner}/${repo}/rules/branches/${defaultBranch}`,
+    `repos/${owner}/${repo}/rules/branches/${encodeURIComponent(defaultBranch)}?per_page=100`,
   ]);
   const ruleTypes = new Set<string>();
   if (branchRules.ok) {
     try {
-      const rules = JSON.parse(branchRules.stdout) as { type?: string }[];
+      const rules = JSON.parse(branchRules.stdout) as {
+        type?: string;
+        parameters?: { required_review_thread_resolution?: boolean };
+      }[];
       for (const rule of rules) {
         if (typeof rule.type === "string") ruleTypes.add(rule.type);
+        // a pull_request ruleset rule only requires thread resolution
+        // when its parameters say so — the rule type alone carries gates
+        // like required approvals that leave threads non-blocking
+        if (
+          rule.type === "pull_request" &&
+          rule.parameters?.required_review_thread_resolution === true
+        ) {
+          ruleTypes.add("required_conversation_resolution");
+        }
       }
     } catch {
       // malformed rules payload — treat as no ruleset rules
@@ -119,8 +166,16 @@ export function checkRepoConfig(cwd: string): RepoCheck[] {
   }
 
   const protection = gh([
-    `repos/${owner}/${repo}/branches/${defaultBranch}/protection`,
+    `repos/${owner}/${repo}/branches/${encodeURIComponent(defaultBranch)}/protection`,
   ]);
+  // a non-404 failure (rate limit, 403, timeout) is not proof of missing
+  // protection — treating it as absent manufactures false doctrine
+  // failures, so skip the section honestly instead
+  if (!protection.ok && !/HTTP 404/.test(protection.stderr ?? "")) {
+    return skipAll(
+      "could not read branch protection state (API error other than 404)",
+    );
+  }
   let classic = {
     requiredChecks: false,
     conversationResolution: false,
@@ -131,16 +186,30 @@ export function checkRepoConfig(cwd: string): RepoCheck[] {
     try {
       const parsed = JSON.parse(protection.stdout) as {
         required_status_checks?: { contexts?: string[] } | null;
+        required_pull_request_reviews?: unknown;
         required_conversation_resolution?: { enabled?: boolean };
+        enforce_admins?: { enabled?: boolean };
+        restrictions?: unknown;
         allow_force_pushes?: { enabled?: boolean };
       };
+      // a 200 with an effectively empty body is not protection: require
+      // at least one enforcing signal before counting it
+      const meaningful =
+        parsed.required_status_checks != null ||
+        parsed.required_pull_request_reviews != null ||
+        parsed.required_conversation_resolution?.enabled === true ||
+        parsed.enforce_admins?.enabled === true ||
+        parsed.restrictions != null;
       classic = {
-        present: true,
+        present: meaningful,
         requiredChecks:
           (parsed.required_status_checks?.contexts?.length ?? 0) > 0,
         conversationResolution:
           parsed.required_conversation_resolution?.enabled === true,
-        forcePushBlocked: parsed.allow_force_pushes?.enabled === false,
+        // inside a present protection the force-push permission only
+        // exists when explicitly enabled — absence means blocked
+        forcePushBlocked:
+          meaningful && parsed.allow_force_pushes?.enabled !== true,
       };
     } catch {
       // malformed protection payload — treat as absent
@@ -151,7 +220,8 @@ export function checkRepoConfig(cwd: string): RepoCheck[] {
   const requiredChecks =
     classic.requiredChecks || ruleTypes.has("required_status_checks");
   const conversationResolution =
-    classic.conversationResolution || ruleTypes.has("pull_request");
+    classic.conversationResolution ||
+    ruleTypes.has("required_conversation_resolution");
   const forcePushBlocked =
     classic.forcePushBlocked || ruleTypes.has("non_fast_forward");
 

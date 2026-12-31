@@ -64,6 +64,13 @@ before it bites.
   missing or unauthenticated the repo section skips with that reason.
   Direct-REST fallback with env tokens is a possible later addition.
 - Ruleset evaluation: `GET /repos/{o}/{r}/rulesets?includes_parents=false`
-  plus branch rules `GET /repos/{o}/{r}/rules/branches/{branch}` — the
-  branch-rules endpoint already merges classic protection and rulesets
-  and is the preferred source when it answers.
+  plus branch rules `GET /repos/{o}/{r}/rules/branches/{branch}` and
+  classic protection `GET /repos/{o}/{r}/branches/{branch}/protection`.
+  The two sources are disjoint: the rules endpoint covers ruleset rules
+  only, the protection endpoint covers classic settings — either
+  satisfies a doctrine requirement. A ruleset `pull_request` rule counts
+  as conversation resolution only when its parameters carry
+  `required_review_thread_resolution: true`; the rule type alone may
+  gate on approvals while leaving threads non-blocking. Endpoint
+  failures other than a genuine 404 (rate limits, 403, timeouts) skip
+  the section rather than manufacture false doctrine failures.

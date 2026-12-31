@@ -14,12 +14,12 @@ import { spawnSync } from "node:child_process";
 
 const mockedSpawnSync = vi.mocked(spawnSync);
 
-function mockVersion(stdout: string, status = 0) {
+function mockVersion(stdout: string, status = 0, stderr = "") {
   return {
     status,
     error: status === 0 ? undefined : new Error("not found"),
     stdout,
-    stderr: "",
+    stderr,
   } as unknown as ReturnType<typeof spawnSync>;
 }
 
@@ -105,7 +105,7 @@ describe("doctor command", () => {
 });
 
 describe("doctor — repo-config checks", () => {
-  function mockEnvThenRepo(repoResponses: Record<string, unknown>) {
+  function mockEnvThenRepo(repoResponses: readonly unknown[]) {
     mockedSpawnSync.mockReset();
     // env checks
     mockedSpawnSync
@@ -114,23 +114,31 @@ describe("doctor — repo-config checks", () => {
       .mockReturnValueOnce(mockVersion("git version 2.43.0"));
     // git remote get-url origin
     mockedSpawnSync.mockReturnValueOnce(
-      mockVersion("git@github.com:sverka-dev/sverka.git"),
+      mockVersion("origin\tgit@github.com:sverka-dev/sverka.git (fetch)"),
     );
     // gh api calls in order: repo meta, rules/branches, protection
-    for (const body of Object.values(repoResponses)) {
+    for (const body of repoResponses) {
       mockedSpawnSync.mockReturnValueOnce(mockVersion(JSON.stringify(body)));
     }
   }
 
-  const healthyRepo = {
-    meta: { default_branch: "main", allow_auto_merge: true },
-    rules: [
+  const healthyRepo = [
+    // meta
+    { default_branch: "main", allow_auto_merge: true },
+    // rules: required checks + pull_request rule WITH thread resolution
+    // + non-fast-forward — the doctrine satisfied purely by rulesets
+    [
       { type: "required_status_checks" },
-      { type: "pull_request" },
+      {
+        type: "pull_request",
+        parameters: { required_review_thread_resolution: true },
+      },
       { type: "non_fast_forward" },
     ],
-    protection: {},
-  };
+    // classic protection absent (404 shape is exercised in other tests);
+    // an empty object must not count as protection
+    {},
+  ];
 
   it("reports repo checks as ok when doctrine is satisfied", async () => {
     mockEnvThenRepo(healthyRepo);
@@ -151,13 +159,64 @@ describe("doctor — repo-config checks", () => {
     expect(code).toBe(0);
   });
 
+  it("does not count a bare pull_request ruleset as thread resolution", async () => {
+    // regression: a pull_request ruleset rule only requires resolved
+    // threads when its parameters say so — the type alone may carry
+    // approval gates that leave threads non-blocking
+    mockEnvThenRepo([
+      { default_branch: "main", allow_auto_merge: true },
+      [
+        { type: "required_status_checks" },
+        {
+          type: "pull_request",
+          parameters: { required_review_thread_resolution: false },
+        },
+        { type: "non_fast_forward" },
+      ],
+      {},
+    ]);
+    const out = new CaptureWriter();
+    const code = await main(["doctor", "--format", "json"], { output: out });
+    const parsed = JSON.parse(out.stdoutText.trim()) as {
+      data: { checks: { name: string; status: string }[] };
+    };
+    const resolution = parsed.data.checks.find(
+      (c) => c.name === "conversation-resolution",
+    );
+    expect(resolution?.status).toBe("fail");
+    expect(code).toBe(3);
+  });
+
+  it("does not count an empty classic protection body as protection", async () => {
+    // regression: a 200 with an effectively empty protection body is not
+    // protection — without meaningful-signal detection the check passes
+    // on classic.present alone
+    mockEnvThenRepo([
+      { default_branch: "main", allow_auto_merge: true },
+      [],
+      {},
+    ]);
+    const out = new CaptureWriter();
+    const code = await main(["doctor", "--format", "json"], { output: out });
+    const parsed = JSON.parse(out.stdoutText.trim()) as {
+      data: { checks: { name: string; status: string }[] };
+    };
+    const protection = parsed.data.checks.find(
+      (c) => c.name === "default-branch-protection",
+    );
+    expect(protection?.status).toBe("fail");
+    expect(code).toBe(3);
+  });
+
   it("fails doctor when the default branch is unprotected", async () => {
     mockedSpawnSync.mockReset();
     mockedSpawnSync
       .mockReturnValueOnce(mockVersion("v20.0.0"))
       .mockReturnValueOnce(mockVersion("1.3.14"))
       .mockReturnValueOnce(mockVersion("git version 2.43.0"))
-      .mockReturnValueOnce(mockVersion("git@github.com:sverka-dev/sverka.git"))
+      .mockReturnValueOnce(
+        mockVersion("origin\tgit@github.com:sverka-dev/sverka.git (fetch)"),
+      )
       // repo meta ok
       .mockReturnValueOnce(
         mockVersion(
@@ -166,7 +225,7 @@ describe("doctor — repo-config checks", () => {
       )
       // rules empty, protection 404
       .mockReturnValueOnce(mockVersion("[]"))
-      .mockReturnValueOnce(mockVersion("", 1));
+      .mockReturnValueOnce(mockVersion("", 1, "gh: Not Found (HTTP 404)"));
 
     const out = new CaptureWriter();
     const code = await main(["doctor", "--format", "json"], { output: out });
