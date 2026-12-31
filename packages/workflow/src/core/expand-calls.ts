@@ -260,11 +260,7 @@ function rewriteInternalRefs(
   // pipelines into one job. Namespaced members of one callee expansion
   // share the call step's entry reachability, so groups stay uniform
   // by construction.
-  if (
-    step.job !== undefined &&
-    newId !== step.id &&
-    step.job.includes("/")
-  ) {
+  if (step.job !== undefined && newId !== step.id && step.job.includes("/")) {
     throw new SynthesisError(
       "INVALID_JOB_GROUP",
       `step '${step.id}' job group '${step.job}' contains '/' — the separator is reserved for call-path namespacing; pick a hint without slashes`,
