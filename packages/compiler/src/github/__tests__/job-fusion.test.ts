@@ -288,4 +288,46 @@ describe("compileGithub — job fusion safety", () => {
     });
     expect(() => compileJobs(synthesize(proj))).toThrow(/circular needs/);
   });
+  it("rejects groups whose members diverge on cache", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", {
+      command: "bun run build",
+      job: "verify",
+      cache: { paths: ["node_modules"], key: "node-1", policy: "pull-push" },
+    });
+    new ShellStep(p, "lint", { command: "bun run lint", job: "verify" });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["build", "lint"],
+    });
+    expect(() => compileJobs(synthesize(proj))).toThrow(/diverge on cache/);
+  });
+
+  it("accepts groups whose members share an identical cache spec", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    const cache = {
+      paths: ["node_modules"],
+      key: "node-1",
+      policy: "pull-push",
+    } as const;
+    new ShellStep(p, "build", {
+      command: "bun run build",
+      job: "verify",
+      cache,
+    });
+    new ShellStep(p, "lint", {
+      command: "bun run lint",
+      dependsOn: ["build"],
+      job: "verify",
+      cache,
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["lint"],
+    });
+    const yaml = compileJobs(synthesize(proj));
+    expect(yaml.jobs["verify"]).toBeDefined();
+  });
 });

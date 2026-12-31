@@ -51,6 +51,19 @@ export function fuseGroupedJobs(
  * job and have no meaningful in-job semantics yet. Value dependencies
  * between group members are invalid for the same reason (`needs.self`
  * cannot resolve). Fail loud instead of compiling a broken workflow. */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableJson).join(",")}]`;
+  }
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
 function validateGroupedSteps(steps: readonly StepDefinition[]): void {
   const groups = new Map<string, StepDefinition[]>();
   for (const step of steps) {
@@ -61,6 +74,18 @@ function validateGroupedSteps(steps: readonly StepDefinition[]): void {
   }
   for (const [group, members] of groups) {
     if (members.length < 2) continue;
+    // Cache specs must match across the group: the cache step inserts
+    // into the bootstrap prefix, so divergent members produce different
+    // prefix shapes and the shared-bootstrap strip misaligns — setup
+    // steps would duplicate, with duplicate step ids breaking the
+    // workflow. Per-member caches inside one job are not yet supported.
+    const cacheKeys = new Set(members.map((m) => stableJson(m.cache ?? null)));
+    if (cacheKeys.size > 1) {
+      throw new GithubTargetError(
+        `job group '${group}' members diverge on cache — a cache spec shapes the bootstrap prefix and divergent prefixes cannot fuse; align the members or split the group`,
+        "UNSUPPORTED_FEATURE",
+      );
+    }
     const memberIds = new Set(members.map((m) => m.id));
     for (const member of members) {
       if (member.matrix !== undefined) {
