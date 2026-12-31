@@ -48,6 +48,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # secrets.GITHUB_TOKEN authenticates as github-actions[bot], which
+          # cannot be a ruleset bypass actor (the app is not org-installed) —
+          # branch protection would reject this push. RELEASE_TOKEN is a PAT
+          # of an org admin; admins bypass by the ruleset's design.
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}"
           # Queued runs checkout the SHA of their push event, which may be
           # behind main's tip — the release push would then be rejected as
@@ -56,7 +60,7 @@ jobs:
           git fetch origin main
           git merge --ff-only origin/main
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
 
       - run: ./node_modules/.bin/nx run-many -t lint build test --exclude=skills-*,pack-skills-*
         env:
@@ -190,6 +194,16 @@ jobs:
                   fi
                 done
                 if [ "$published" -ne 1 ]; then
+                  if [ "$name" = "@sverka/cli" ]; then
+                    # The scoped alias needs a one-time trusted-publisher
+                    # bootstrap that only the npm owner can perform:
+                    #   npm trust github @sverka/cli --file release.yml --repo sverka-dev/sverka
+                    # Until then its publish always 401s — a hard failure here
+                    # would keep every release red over a known pending manual
+                    # action. Warn loudly instead; the core packages publish.
+                    echo "::warning::could not publish $name@$version — run the one-time bootstrap: npm trust github @sverka/cli --file release.yml --repo sverka-dev/sverka"
+                    continue
+                  fi
                   echo "::error::could not publish $name@$version"
                   failed=1
                   continue
