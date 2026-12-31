@@ -330,4 +330,32 @@ describe("compileGithub — job fusion safety", () => {
     const yaml = compileJobs(synthesize(proj));
     expect(yaml.jobs["verify"]).toBeDefined();
   });
+  it("accepts cache specs that differ only in omitted defaults", () => {
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", {
+      command: "bun run build",
+      job: "verify",
+      cache: { paths: ["node_modules"], key: "node-1" },
+    });
+    new ShellStep(p, "lint", {
+      command: "bun run lint",
+      dependsOn: ["build"],
+      job: "verify",
+      cache: {
+        paths: ["node_modules"],
+        key: "node-1",
+        policy: "pull-push",
+        restoreKeys: [],
+      },
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["lint"],
+    });
+    // omitted policy ≡ explicit pull-push, empty restoreKeys ≡ omitted —
+    // both lower to the identical cache step, so the group must fuse
+    const yaml = compileJobs(synthesize(proj));
+    expect(yaml.jobs["verify"]).toBeDefined();
+  });
 });

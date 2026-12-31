@@ -51,6 +51,21 @@ export function fuseGroupedJobs(
  * job and have no meaningful in-job semantics yet. Value dependencies
  * between group members are invalid for the same reason (`needs.self`
  * cannot resolve). Fail loud instead of compiling a broken workflow. */
+/** Canonicalize a cache spec the way lowering interprets it, so specs
+ * that produce identical cache steps compare equal: an omitted policy is
+ * pull-push, and an empty restoreKeys list emits nothing. */
+function normalizeCache(cache: StepDefinition["cache"]): unknown {
+  if (cache === undefined) return null;
+  return {
+    paths: cache.paths,
+    key: cache.key,
+    policy: cache.policy ?? "pull-push",
+    ...(cache.restoreKeys !== undefined && cache.restoreKeys.length > 0
+      ? { restoreKeys: cache.restoreKeys }
+      : {}),
+  };
+}
+
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(stableJson).join(",")}]`;
@@ -79,7 +94,9 @@ function validateGroupedSteps(steps: readonly StepDefinition[]): void {
     // prefix shapes and the shared-bootstrap strip misaligns — setup
     // steps would duplicate, with duplicate step ids breaking the
     // workflow. Per-member caches inside one job are not yet supported.
-    const cacheKeys = new Set(members.map((m) => stableJson(m.cache ?? null)));
+    const cacheKeys = new Set(
+      members.map((m) => stableJson(normalizeCache(m.cache))),
+    );
     if (cacheKeys.size > 1) {
       throw new GithubTargetError(
         `job group '${group}' members diverge on cache — a cache spec shapes the bootstrap prefix and divergent prefixes cannot fuse; align the members or split the group`,
