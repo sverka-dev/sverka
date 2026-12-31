@@ -345,6 +345,41 @@ describe("compileGithub — job fusion safety", () => {
     );
     expect(checkouts).toHaveLength(1);
   });
+  it("does not over-strip when config.setup itself contains a cache action", () => {
+    // regression: scanning the lowered prefix for cache actions counts
+    // setup-authored ones that bootstrapPrefixLen already includes,
+    // over-extending the strip bound and silently dropping member commands
+    const proj = new Project("test");
+    const p = new Pipeline(proj, "ci");
+    new ShellStep(p, "build", {
+      command: "bun run build",
+      job: "verify",
+      cache: { paths: ["node_modules"], key: "node-1" },
+    });
+    new ShellStep(p, "lint", {
+      command: "bun run lint",
+      dependsOn: ["build"],
+      job: "verify",
+      cache: { paths: ["node_modules"], key: "node-1" },
+    });
+    new Entry(p, "on-push", {
+      trigger: { kind: "push" },
+      roots: ["lint"],
+    });
+    const result = compileGithub(synthesize(proj), {
+      setup: [
+        { name: "Cache toolchain", uses: "actions/cache@v4" },
+        { name: "Install dependencies", run: "bun install" },
+      ],
+    });
+    const yaml = parse(result.artifacts[0]!.content) as {
+      jobs: Record<string, YamlJob>;
+    };
+    const steps = yaml.jobs["verify"]!.steps as { run?: string }[];
+    expect(steps.filter((s) => s.run === "bun run build")).toHaveLength(1);
+    expect(steps.filter((s) => s.run === "bun run lint")).toHaveLength(1);
+  });
+
   it("accepts cache specs that differ only in omitted defaults", () => {
     const proj = new Project("test");
     const p = new Pipeline(proj, "ci");

@@ -248,7 +248,7 @@ function mergeMembers(
       ...stripSharedBootstrap(
         member.steps,
         first.steps,
-        effectivePrefixLen(first.steps, bootstrapPrefixLen),
+        effectivePrefixLen(ordered, steps, jobIdMap, bootstrapPrefixLen),
       ),
     );
   }
@@ -319,20 +319,25 @@ function topoOrder(
  * the bound matters: without it, identical authored commands at the
  * boundary would be silently dropped from the later member. */
 /** The configured prefix length counts checkout and setup steps but not
- * the cache action, which lowering inserts after checkout when members
- * carry a cache spec. Cache specs are uniform within a group (divergence
- * is a compile error), so every member's prefix has the same shape —
- * detect the cache slot in the first member and extend the bound. */
+ * the cache action, which lowering inserts at index 1 (right after the
+ * first step) when member steps carry a cache spec. Detecting the slot
+ * by scanning the lowered steps would miscount cache actions authored
+ * in `config.setup` — those are already inside the configured length —
+ * so derive it from the step definitions instead: cache specs are
+ * uniform within a group (divergence is a compile error), hence one
+ * inserted slot extends every member's prefix by exactly one. */
 function effectivePrefixLen(
-  firstSteps: readonly GithubStep[],
+  members: readonly GithubJob[],
+  steps: readonly StepDefinition[],
+  jobIdMap: ReadonlyMap<string, string>,
   configured: number,
 ): number {
-  const cacheSteps = firstSteps
-    .slice(0, configured + 1)
-    .filter(
-      (s) => typeof s.uses === "string" && s.uses.startsWith("actions/cache"),
-    ).length;
-  return configured + cacheSteps;
+  if (configured === 0) return 0;
+  const jobId = members[0]!.id;
+  const hasCache = steps.some(
+    (s) => jobIdMap.get(s.id) === jobId && s.cache !== undefined,
+  );
+  return configured + (hasCache ? 1 : 0);
 }
 
 function stripSharedBootstrap(
