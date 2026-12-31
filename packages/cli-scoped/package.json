@@ -33,5 +33,10 @@
     "test": "vitest run --passWithNoTests",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sverka-dev/sverka.git",
+    "directory": "packages/cli-scoped"
   }
 }
