@@ -1,6 +1,6 @@
 {
   "name": "@sverka/cli",
-  "version": "0.2.50",
+  "version": "0.2.51",
   "description": "Scoped alias for the sverka CLI \u2014 identical binary, kept for @sverka/* namespace consumers",
   "license": "MIT",
   "publishConfig": {
