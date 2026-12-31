@@ -351,13 +351,16 @@ describe("compileGithub — job fusion safety", () => {
     // over-extending the strip bound and silently dropping member commands
     const proj = new Project("test");
     const p = new Pipeline(proj, "ci");
+    // identical member commands: differing commands stop the strip at
+    // the first mismatch even when the bound is wrong, so only identical
+    // commands prove no over-strip — both copies must survive
     new ShellStep(p, "build", {
-      command: "bun run build",
+      command: "bun run verify",
       job: "verify",
       cache: { paths: ["node_modules"], key: "node-1" },
     });
     new ShellStep(p, "lint", {
-      command: "bun run lint",
+      command: "bun run verify",
       dependsOn: ["build"],
       job: "verify",
       cache: { paths: ["node_modules"], key: "node-1" },
@@ -376,8 +379,9 @@ describe("compileGithub — job fusion safety", () => {
       jobs: Record<string, YamlJob>;
     };
     const steps = yaml.jobs["verify"]!.steps as { run?: string }[];
-    expect(steps.filter((s) => s.run === "bun run build")).toHaveLength(1);
-    expect(steps.filter((s) => s.run === "bun run lint")).toHaveLength(1);
+    expect(steps.filter((s) => s.run === "bun run verify")).toHaveLength(2);
+    // the setup cache action and install survive exactly once each
+    expect(steps.filter((s) => s.run === "bun install")).toHaveLength(1);
   });
 
   it("accepts cache specs that differ only in omitted defaults", () => {

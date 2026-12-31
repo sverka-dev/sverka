@@ -128,6 +128,16 @@ function validateGroupedSteps(steps: readonly StepDefinition[]): void {
           "UNSUPPORTED_FEATURE",
         );
       }
+      // component calls lower to a bare `uses` step — lowering never
+      // inserts the cache action for them, so a cached component member
+      // would have a shorter prefix than the strip bound assumes and its
+      // call would be silently dropped
+      if (member.component !== undefined && member.cache !== undefined) {
+        throw new GithubTargetError(
+          `step '${member.id}' in job group '${group}' is a component call with a cache — component lowering does not insert cache actions, so the bootstrap strip cannot align; drop the cache or split the group`,
+          "UNSUPPORTED_FEATURE",
+        );
+      }
       for (const op of member.operations) {
         if (op.kind === "agent" || op.kind === "exportOutput") {
           throw new GithubTargetError(
