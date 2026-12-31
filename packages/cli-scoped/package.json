@@ -1,7 +1,7 @@
 {
   "name": "@sverka/cli",
   "version": "0.2.50",
-  "description": "Scoped alias for the sverka CLI \u2014 identical binary, kept for @sverka/* namespace consumers",
+  "description": "Scoped alias for the sverka CLI — identical binary, kept for @sverka/* namespace consumers",
   "license": "MIT",
   "publishConfig": {
     "access": "public"
@@ -33,5 +33,10 @@
     "test": "vitest run --passWithNoTests",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sverka-dev/sverka.git",
+    "directory": "packages/cli-scoped"
   }
 }
