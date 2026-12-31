@@ -113,17 +113,18 @@ describe("doctor — repo-config checks", () => {
       .mockReturnValueOnce(mockVersion("v20.0.0"))
       .mockReturnValueOnce(mockVersion("1.3.14"))
       .mockReturnValueOnce(mockVersion("git version 2.43.0"));
-    // git remote (names) then git config --get remote.origin.url —
-    // the literal URL must come from config, not remote -v, because
-    // url.insteadOf rewriting masks github.com in proxied sandboxes
+    // real call order: names → remote get-url (expanded) → config
+    // --get-all url (literal) → config --get-all pushurl.
+    // Model the proxied sandbox faithfully: the expansion is rewritten
+    // to the proxy host and does not parse, the literal keeps github.com
     mockedSpawnSync.mockReturnValueOnce(mockVersion("origin"));
+    mockedSpawnSync.mockReturnValueOnce(
+      mockVersion("https://proxy.example.com/github.com/sverka-dev/sverka.git"),
+    );
     mockedSpawnSync.mockReturnValueOnce(
       mockVersion("git@github.com:sverka-dev/sverka.git"),
     );
     mockedSpawnSync.mockReturnValueOnce(mockVersion(""));
-    mockedSpawnSync.mockReturnValueOnce(
-      mockVersion("git@github.com:sverka-dev/sverka.git"),
-    );
     // gh api calls in order: repo meta, rules/branches, protection
     for (const body of repoResponses) {
       mockedSpawnSync.mockReturnValueOnce(mockVersion(JSON.stringify(body)));
@@ -224,8 +225,8 @@ describe("doctor — repo-config checks", () => {
       .mockReturnValueOnce(mockVersion("git version 2.43.0"))
       .mockReturnValueOnce(mockVersion("origin"))
       .mockReturnValueOnce(mockVersion("git@github.com:sverka-dev/sverka.git"))
-      .mockReturnValueOnce(mockVersion(""))
       .mockReturnValueOnce(mockVersion("git@github.com:sverka-dev/sverka.git"))
+      .mockReturnValueOnce(mockVersion(""))
       // repo meta ok
       .mockReturnValueOnce(
         mockVersion(
@@ -261,14 +262,18 @@ describe("doctor — repo-config checks", () => {
       .mockReturnValueOnce(mockVersion("git version 2.43.0"))
       // two remotes: origin is not github, upstream is
       .mockReturnValueOnce(mockVersion("origin\nupstream"))
-      // origin candidates: url literal + pushurl + expanded — none github
+      // origin candidates in call order: expanded, url literal, pushurl
+      .mockReturnValueOnce(mockVersion("https://mirror.example.com/x.git"))
       .mockReturnValueOnce(mockVersion("https://mirror.example.com/x.git"))
       .mockReturnValueOnce(mockVersion(""))
-      .mockReturnValueOnce(mockVersion("https://mirror.example.com/x.git"))
-      // upstream candidates: literal is github
+      // upstream: expansion is the proxy (unparsable), literal is github
+      .mockReturnValueOnce(
+        mockVersion(
+          "https://proxy.example.com/github.com/sverka-dev/sverka.git",
+        ),
+      )
       .mockReturnValueOnce(mockVersion("git@github.com:sverka-dev/sverka.git"))
       .mockReturnValueOnce(mockVersion(""))
-      .mockReturnValueOnce(mockVersion("git@github.com:sverka-dev/sverka.git"))
       // repo meta ok
       .mockReturnValueOnce(
         mockVersion(
