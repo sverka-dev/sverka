@@ -105,17 +105,23 @@ function skipAll(reason: string): RepoCheck[] {
 }
 
 export function checkRepoConfig(cwd: string): RepoCheck[] {
-  const remotes = git(["remote", "-v"], cwd);
-  if (remotes === null) {
+  // `git remote -v` applies url.insteadOf rewriting — in proxied sandboxes
+  // every github.com URL displays as the proxy host and the parse fails.
+  // `git config --get remote.<name>.url` returns the literal configured
+  // value, so enumerate names first, then read each URL verbatim.
+  const names = git(["remote"], cwd);
+  if (names === null) {
     return skipAll("not a git repository or no remotes");
   }
   // any remote may be the GitHub one — origin is the common case but
   // forks often carry upstream mirrors under other names
   let coords: { owner: string; repo: string } | null = null;
-  for (const line of remotes.split("\n")) {
-    const url = line.split(/\s+/)[1];
-    if (url === undefined) continue;
-    coords = parseGithubRemote(url);
+  for (const name of names.split("\n")) {
+    const remote = name.trim();
+    if (remote === "") continue;
+    const url = git(["config", "--get", `remote.${remote}.url`], cwd);
+    if (url === null) continue;
+    coords = parseGithubRemote(url.trim());
     if (coords !== null) break;
   }
   if (coords === null) {

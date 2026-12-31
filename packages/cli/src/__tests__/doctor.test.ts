@@ -113,9 +113,12 @@ describe("doctor — repo-config checks", () => {
       .mockReturnValueOnce(mockVersion("v20.0.0"))
       .mockReturnValueOnce(mockVersion("1.3.14"))
       .mockReturnValueOnce(mockVersion("git version 2.43.0"));
-    // git remote get-url origin
+    // git remote (names) then git config --get remote.origin.url —
+    // the literal URL must come from config, not remote -v, because
+    // url.insteadOf rewriting masks github.com in proxied sandboxes
+    mockedSpawnSync.mockReturnValueOnce(mockVersion("origin"));
     mockedSpawnSync.mockReturnValueOnce(
-      mockVersion("origin\tgit@github.com:sverka-dev/sverka.git (fetch)"),
+      mockVersion("git@github.com:sverka-dev/sverka.git"),
     );
     // gh api calls in order: repo meta, rules/branches, protection
     for (const body of repoResponses) {
@@ -215,9 +218,8 @@ describe("doctor — repo-config checks", () => {
       .mockReturnValueOnce(mockVersion("v20.0.0"))
       .mockReturnValueOnce(mockVersion("1.3.14"))
       .mockReturnValueOnce(mockVersion("git version 2.43.0"))
-      .mockReturnValueOnce(
-        mockVersion("origin\tgit@github.com:sverka-dev/sverka.git (fetch)"),
-      )
+      .mockReturnValueOnce(mockVersion("origin"))
+      .mockReturnValueOnce(mockVersion("git@github.com:sverka-dev/sverka.git"))
       // repo meta ok
       .mockReturnValueOnce(
         mockVersion(
