@@ -245,7 +245,11 @@ function mergeMembers(
   const mergedSteps: GithubStep[] = [...first.steps];
   for (const member of ordered.slice(1)) {
     mergedSteps.push(
-      ...stripSharedBootstrap(member.steps, first.steps, bootstrapPrefixLen),
+      ...stripSharedBootstrap(
+        member.steps,
+        first.steps,
+        effectivePrefixLen(first.steps, bootstrapPrefixLen),
+      ),
     );
   }
 
@@ -314,6 +318,23 @@ function topoOrder(
  * steps, while they exactly match the first member's at the same position —
  * the bound matters: without it, identical authored commands at the
  * boundary would be silently dropped from the later member. */
+/** The configured prefix length counts checkout and setup steps but not
+ * the cache action, which lowering inserts after checkout when members
+ * carry a cache spec. Cache specs are uniform within a group (divergence
+ * is a compile error), so every member's prefix has the same shape —
+ * detect the cache slot in the first member and extend the bound. */
+function effectivePrefixLen(
+  firstSteps: readonly GithubStep[],
+  configured: number,
+): number {
+  const cacheSteps = firstSteps
+    .slice(0, configured + 1)
+    .filter(
+      (s) => typeof s.uses === "string" && s.uses.startsWith("actions/cache"),
+    ).length;
+  return configured + cacheSteps;
+}
+
 function stripSharedBootstrap(
   memberSteps: readonly GithubStep[],
   firstSteps: readonly GithubStep[],

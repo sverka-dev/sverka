@@ -307,28 +307,43 @@ describe("compileGithub — job fusion safety", () => {
   it("accepts groups whose members share an identical cache spec", () => {
     const proj = new Project("test");
     const p = new Pipeline(proj, "ci");
-    const cache = {
-      paths: ["node_modules"],
-      key: "node-1",
-      policy: "pull-push",
-    } as const;
+    // separate literals in different key order — an order-sensitive
+    // comparison must not reject them
     new ShellStep(p, "build", {
       command: "bun run build",
       job: "verify",
-      cache,
+      cache: { paths: ["node_modules"], key: "node-1", policy: "pull-push" },
     });
     new ShellStep(p, "lint", {
       command: "bun run lint",
       dependsOn: ["build"],
       job: "verify",
-      cache,
+      cache: { policy: "pull-push", key: "node-1", paths: ["node_modules"] },
     });
     new Entry(p, "on-push", {
       trigger: { kind: "push" },
       roots: ["lint"],
     });
     const yaml = compileJobs(synthesize(proj));
-    expect(yaml.jobs["verify"]).toBeDefined();
+    const steps = yaml.jobs["verify"]!.steps as {
+      uses?: string;
+      run?: string;
+    }[];
+    // exactly one cache action — the strip must account for the cache
+    // slot in the bootstrap prefix, or later members keep a duplicate
+    const cacheSteps = steps.filter(
+      (s) => typeof s.uses === "string" && s.uses.startsWith("actions/cache"),
+    );
+    expect(cacheSteps).toHaveLength(1);
+    // each member command exactly once, setup and checkout not duplicated
+    expect(steps.filter((s) => s.run === "bun run build")).toHaveLength(1);
+    expect(steps.filter((s) => s.run === "bun run lint")).toHaveLength(1);
+    expect(steps.filter((s) => s.run === "bun install")).toHaveLength(1);
+    const checkouts = steps.filter(
+      (s) =>
+        typeof s.uses === "string" && s.uses.startsWith("actions/checkout"),
+    );
+    expect(checkouts).toHaveLength(1);
   });
   it("accepts cache specs that differ only in omitted defaults", () => {
     const proj = new Project("test");
