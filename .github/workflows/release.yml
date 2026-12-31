@@ -57,6 +57,9 @@ jobs:
           # would be one supply-chain step away from bypassing main's
           # protection. The helper reads it from an env var that only the
           # push step carries.
+          # the $ must reach git verbatim: the helper is a fragment git
+          # evaluates at push time, when RELEASE_PUSH_TOKEN exists
+          # shellcheck disable=SC2016
           git config credential.helper '!f() { echo "username=x-access-token"; echo "password=$RELEASE_PUSH_TOKEN"; }; f'
           # Queued runs checkout the SHA of their push event, which may be
           # behind main's tip — the release push would then be rejected as
