@@ -276,7 +276,7 @@ function stripSharedBootstrap(
     strip < prefixLen &&
     strip < memberSteps.length &&
     strip < firstSteps.length &&
-    JSON.stringify(memberSteps[strip]) === JSON.stringify(firstSteps[strip])
+    stableJson(memberSteps[strip]) === stableJson(firstSteps[strip])
   ) {
     strip++;
   }

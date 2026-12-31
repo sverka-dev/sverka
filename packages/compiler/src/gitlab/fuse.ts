@@ -173,15 +173,13 @@ function mergeArtifacts(
     .map((m) => m.artifacts)
     .filter((a): a is NonNullable<typeof a> => a !== undefined);
   if (specs.length === 0) return undefined;
-  const stable = (value: unknown): string =>
-    JSON.stringify(sortKeysDeep(value));
   const stripPaths = (spec: NonNullable<GitlabJob["artifacts"]>) => {
     const { paths: _paths, ...rest } = spec;
     return rest;
   };
-  const first = stable(stripPaths(specs[0]!));
+  const first = stableJson(stripPaths(specs[0]!));
   for (const spec of specs) {
-    if (stable(stripPaths(spec)) !== first) {
+    if (stableJson(stripPaths(spec)) !== first) {
       throw new GitlabTargetError(
         `job group '${groupId}' members disagree on artifact properties — fusing them would silently drop one member's reports/expiry; split the group or align the members`,
         "LOWER_FAILED",

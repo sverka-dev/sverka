@@ -41,7 +41,10 @@ export function sortKeysDeep(value: unknown): unknown {
   if (typeof value === "object" && value !== null) {
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>)
-        .sort(([a], [b]) => a.localeCompare(b))
+        // code-unit comparison, not localeCompare: locale collation is
+        // environment-dependent and can collate distinct keys as equal,
+        // which would make canonicalization order unstable
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
         .map(([k, v]) => [k, sortKeysDeep(v)]),
     );
   }
@@ -65,6 +68,7 @@ export function topoOrderMembers<T extends { id: string }>(
   steps: readonly StepDefinition[],
   jobIdMap: ReadonlyMap<string, string>,
 ): readonly T[] {
+  if (members.length === 0) return members;
   const groupStepIds = steps
     .filter((s) => jobIdMap.get(s.id) === members[0]!.id)
     .map((s) => s.id);
@@ -107,6 +111,7 @@ export function assertUniformCriticalProps<T extends { id: string }>(
   criticalProps: readonly (keyof T & string)[],
   makeError: (message: string) => Error,
 ): void {
+  if (members.length === 0) return;
   const first = members[0]!;
   for (const prop of criticalProps) {
     const reference = stableJson(first[prop] ?? null);
