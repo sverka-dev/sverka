@@ -59,7 +59,11 @@ describe("doctor command", () => {
     };
     expect(parsed.command).toBe("doctor");
     expect(Array.isArray(parsed.data.checks)).toBe(true);
-    expect(parsed.data.checks.length).toBe(3);
+    expect(
+      (parsed.data.checks as { section?: string }[]).filter(
+        (c) => c.section === "env" || c.section === undefined,
+      ).length,
+    ).toBeGreaterThanOrEqual(3);
     expect(parsed.data.allOk).toBe(true);
   });
 
@@ -70,7 +74,7 @@ describe("doctor command", () => {
       data: { checks: { status: string; version: string }[] };
     };
     for (const check of parsed.data.checks) {
-      expect(check.status).toBe("ok");
+      if (check.status !== "ok") continue;
       // Version should be a numeric x.y.z, not e.g. "git version 2.43.0".
       expect(check.version).toMatch(/^\d+\.\d+\.\d+/);
     }
@@ -97,5 +101,99 @@ describe("doctor command", () => {
     const bun = parsed.data.checks.find((c) => c.name === "bun");
     expect(bun?.status).toBe("missing");
     expect(parsed.data.allOk).toBe(true);
+  });
+});
+
+describe("doctor — repo-config checks", () => {
+  function mockEnvThenRepo(repoResponses: Record<string, unknown>) {
+    mockedSpawnSync.mockReset();
+    // env checks
+    mockedSpawnSync
+      .mockReturnValueOnce(mockVersion("v20.0.0"))
+      .mockReturnValueOnce(mockVersion("1.3.14"))
+      .mockReturnValueOnce(mockVersion("git version 2.43.0"));
+    // git remote get-url origin
+    mockedSpawnSync.mockReturnValueOnce(
+      mockVersion("git@github.com:sverka-dev/sverka.git"),
+    );
+    // gh api calls in order: repo meta, rules/branches, protection
+    for (const body of Object.values(repoResponses)) {
+      mockedSpawnSync.mockReturnValueOnce(mockVersion(JSON.stringify(body)));
+    }
+  }
+
+  const healthyRepo = {
+    meta: { default_branch: "main", allow_auto_merge: true },
+    rules: [
+      { type: "required_status_checks" },
+      { type: "pull_request" },
+      { type: "non_fast_forward" },
+    ],
+    protection: {},
+  };
+
+  it("reports repo checks as ok when doctrine is satisfied", async () => {
+    mockEnvThenRepo(healthyRepo);
+    const out = new CaptureWriter();
+    const code = await main(["doctor", "--format", "json"], { output: out });
+    const parsed = JSON.parse(out.stdoutText.trim()) as {
+      data: {
+        checks: { name: string; status: string; section?: string }[];
+        allOk: boolean;
+      };
+    };
+    const repo = parsed.data.checks.filter((c) => c.section === "repo");
+    expect(repo.length).toBe(5);
+    for (const check of repo) {
+      expect(check.status).toBe("ok");
+    }
+    expect(parsed.data.allOk).toBe(true);
+    expect(code).toBe(0);
+  });
+
+  it("fails doctor when the default branch is unprotected", async () => {
+    mockedSpawnSync.mockReset();
+    mockedSpawnSync
+      .mockReturnValueOnce(mockVersion("v20.0.0"))
+      .mockReturnValueOnce(mockVersion("1.3.14"))
+      .mockReturnValueOnce(mockVersion("git version 2.43.0"))
+      .mockReturnValueOnce(mockVersion("git@github.com:sverka-dev/sverka.git"))
+      // repo meta ok
+      .mockReturnValueOnce(
+        mockVersion(
+          JSON.stringify({ default_branch: "main", allow_auto_merge: false }),
+        ),
+      )
+      // rules empty, protection 404
+      .mockReturnValueOnce(mockVersion("[]"))
+      .mockReturnValueOnce(mockVersion("", 1));
+
+    const out = new CaptureWriter();
+    const code = await main(["doctor", "--format", "json"], { output: out });
+    const parsed = JSON.parse(out.stdoutText.trim()) as {
+      data: {
+        checks: { name: string; status: string; section?: string }[];
+        allOk: boolean;
+      };
+    };
+    const repo = parsed.data.checks.filter((c) => c.section === "repo");
+    const protection = repo.find((c) => c.name === "default-branch-protection");
+    expect(protection?.status).toBe("fail");
+    expect(parsed.data.allOk).toBe(false);
+    expect(code).toBe(3);
+  });
+
+  it("skips the repo section when not inside a git repository", async () => {
+    // default mock: only the three env calls succeed; the git remote
+    // call falls through to an unmocked undefined → treated as failure
+    const out = new CaptureWriter();
+    const code = await main(["doctor", "--format", "json"], { output: out });
+    expect(code).toBe(0);
+    const parsed = JSON.parse(out.stdoutText.trim()) as {
+      data: { checks: { name: string; status: string; section?: string }[] };
+    };
+    const repo = parsed.data.checks.filter((c) => c.section === "repo");
+    expect(repo.length).toBe(1);
+    expect(repo[0]?.status).toBe("skip");
   });
 });

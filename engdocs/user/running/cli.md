@@ -138,6 +138,22 @@ Start the local web dashboard server for SARIF findings.
 
 Check installation health, dependencies, and configuration.
 
+Runs two sections. **Environment**: node, bun, git versions. **Repository
+configuration** — when the working directory is a git repo with a
+github.com origin and the `gh` CLI is authenticated, doctor verifies the
+merge doctrine the product assumes:
+
+- the default branch is protected (branch protection or rulesets)
+- required status checks are configured
+- pull request threads must be resolved before merging
+- force pushes are blocked
+- auto-merge is enabled
+
+A failing repo check fails doctor with exit 3, same as a missing required
+tool — configuration drift breaks the doctrine every agent relies on.
+Outside a git repo, without a GitHub remote, or without an authenticated
+`gh`, the section skips explicitly and does not affect the exit code.
+
 | Flag     | Type | Default | Description            |
 | -------- | ---- | ------- | ---------------------- |
 | _(none)_ | —    | —       | Uses global flags only |
