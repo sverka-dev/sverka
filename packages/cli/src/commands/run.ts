@@ -645,8 +645,10 @@ function progressLine(event: RunEvent): string | null {
       return `✗ ${e.stepId ?? "?"} FAILED (${Math.round((e.durationMs ?? 0) / 1000)}s)`;
     case "step-skipped":
       return `- ${e.stepId ?? "?"} skipped`;
-    case "step-cache-hit":
-      return `✓ ${e.stepId ?? "?"} (cache)`;
+    case "step-retry":
+      return `↻ ${e.stepId ?? "?"} retrying`;
+    case "step-cancelled":
+      return `⊘ ${e.stepId ?? "?"} cancelled`;
     default:
       return null;
   }

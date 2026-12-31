@@ -253,6 +253,12 @@ export default proj;
     // stderr carries per-step lifecycle lines
     expect(out.stderrText).toContain("ci/build");
     expect(out.stderrText).toMatch(/✓ ci\/build/);
+    // lifecycle ordering: the started line precedes the success line —
+    // progress reflects the event stream, not a post-hoc summary
+    const started = out.stderrText.indexOf("› ci/build started");
+    const done = out.stderrText.indexOf("✓ ci/build");
+    expect(started).toBeGreaterThanOrEqual(0);
+    expect(started).toBeLessThan(done);
     // stdout remains byte-clean parseable JSON
     const json = JSON.parse(out.stdoutText);
     expect(json.data.steps[0].status).toBe("succeeded");
@@ -274,6 +280,7 @@ export default proj;
       output: out,
     });
     expect(out.stderrText).not.toMatch(/✓ ci\/build/);
+    expect(out.stderrText).not.toMatch(/› ci\/build/);
   });
 
   it("failing step JSON entry has stdout/stderr/exitCode", async () => {
