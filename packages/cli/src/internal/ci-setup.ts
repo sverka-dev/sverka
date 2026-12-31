@@ -45,7 +45,7 @@ function detectPackageManagerSetup(root: string): GithubStep[] {
   }
 }
 
-/** setup-node step — pins Node from engines.node (a semver range), else lts. */
+/** setup-node step — pinned specs narrow to their major, floor ranges compile to lts. */
 function setupNodeStep(root: string): GithubStep {
   return {
     name: "Setup Node",
@@ -54,12 +54,37 @@ function setupNodeStep(root: string): GithubStep {
   };
 }
 
+/** The engines field is a compatibility floor, not a toolchain pin:
+ * `>=22` means "works on 22 and up", and handing the range to
+ * setup-node either installs a canary or fails outright when the floor
+ * exceeds every released line (a repo declaring `>=26.4` before node 26
+ * exists compiles a workflow that can never run). Pinned specs —
+ * exact versions, x-ranges, caret/tilde within one major — constrain
+ * the major meaningfully and pass through as that major; open ranges
+ * compile to the current LTS. */
 function nodeVersion(root: string): string {
   try {
     const raw = readFileSync(join(root, "package.json"), "utf8");
     const engines = (JSON.parse(raw) as { engines?: { node?: unknown } })
       .engines?.node;
-    if (typeof engines === "string" && engines.trim() !== "") return engines;
+    if (typeof engines === "string" && engines.trim() !== "") {
+      const spec = engines.trim();
+      // Narrow to a major only when the entire spec is one simple version
+      // form — optional v/=/~/^ prefix, digits-or-wildcard components.
+      // Anchored end-to-end: compound ranges (^18 || >=20), open floors
+      // (>=18), hyphen ranges and bare * cannot match and fall to lts/*.
+      const m = /^[v=~^]?\s*(\d+)(?:\.(\d+|x|X|\*))?(?:\.(\d+|x|X|\*))?$/.exec(
+        spec,
+      );
+      if (m !== null) {
+        const wild = (v: string | undefined) =>
+          v === "x" || v === "X" || v === "*";
+        // a wildcard component with a concrete digit after it (20.x.0) is
+        // malformed — not a pin, run on lts/*
+        const malformed = wild(m[2]) && m[3] !== undefined && !wild(m[3]);
+        if (!malformed) return m[1]!;
+      }
+    }
   } catch {
     // fall through to lts
   }
