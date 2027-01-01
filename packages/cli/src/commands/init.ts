@@ -157,10 +157,14 @@ async function ensureGitignoreArtifactDir(
     const existing = fh !== undefined ? await fh.readFile("utf8") : "";
     const lines = existing.split("\n").map((l) => l.trim());
     if (lines.includes(".sverka/") || lines.includes(".sverka")) return;
+    // the comment documents the carve-out: content a consumer intentionally
+    // commits under .sverka/ (agentic config surfaces) stays committable via
+    // a negation pattern, same as sverka's own repo does for examples/
+    const block =
+      "# sverka run artifacts — carve out committed content with !path lines\n" +
+      ".sverka/\n";
     const addition =
-      existing === "" || existing.endsWith("\n")
-        ? ".sverka/\n"
-        : "\n.sverka/\n";
+      existing === "" || existing.endsWith("\n") ? block : `\n${block}`;
     if (fh !== undefined) {
       await fh.appendFile(addition, "utf8");
     } else {

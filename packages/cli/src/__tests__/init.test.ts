@@ -49,10 +49,12 @@ describe("init command", () => {
     const first = await readFile(join(dir, ".gitignore"), "utf8");
     expect(first).toContain("node_modules/");
     expect(first).toContain(".sverka/");
-    // a second init must not duplicate the entry
+    // a second init must not duplicate the entry — and --force must not
+    // drop the consumer's existing ignore rules either
     await main(["init", "--root", dir, "--force"], { output: out });
     const second = await readFile(join(dir, ".gitignore"), "utf8");
     expect(second.split(".sverka/").length - 1).toBe(1);
+    expect(second).toContain("node_modules/");
   });
 
   it("does not write through a .gitignore symlink — warns and skips", async () => {
@@ -76,6 +78,27 @@ describe("init command", () => {
     await main(["init", "--root", dir], { output: out });
     const content = await readFile(join(dir, "sverka.config.ts"), "utf8");
     expect(content).toContain("eslint-disable no-new");
+  });
+
+  it("every template carries the no-new header — full and detect included", async () => {
+    // the disable is only useful when it is present in whichever template
+    // the consumer generates; a single-template check would let the others
+    // regress silently
+    const out = new CaptureWriter();
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "x", scripts: { lint: "eslint ." } }),
+    );
+    await main(["init", "--root", dir, "--template", "full"], { output: out });
+    expect(await readFile(join(dir, "sverka.config.ts"), "utf8")).toContain(
+      "eslint-disable no-new",
+    );
+    await main(["init", "--root", dir, "--detect", "--force"], {
+      output: out,
+    });
+    expect(await readFile(join(dir, "sverka.config.ts"), "utf8")).toContain(
+      "eslint-disable no-new",
+    );
   });
 
   it("creates the root directory when --root does not exist", async () => {
