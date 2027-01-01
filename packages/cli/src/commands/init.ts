@@ -151,46 +151,16 @@ async function ensureGitignoreArtifactDir(
   output: OutputWriter,
 ): Promise<void> {
   const path = join(root, ".gitignore");
-  const entry = ".sverka/";
-  // Open with O_NOFOLLOW and operate on the single file handle throughout:
-  // an lstat-then-write sequence is a TOCTOU race (CodeQL js/file-system-race)
-  // and a repository-controlled symlink must never be written through. ELOOP
-  // is the nofollow rejection of a symlinked .gitignore.
-  // Reject symlinks at lstat first — O_NOFOLLOW is undefined on some
-  // platforms (Windows), where the open-flag layer silently disappears
-  // and a repository-controlled symlink would be written through. The
-  // flag stays as the race-free second layer where it exists.
-  const warnSymlink = () =>
-    output.errorLine(
-      `warning: ${path} is a symlink — skipping .gitignore scaffolding, add .sverka/ manually`,
-    );
-  try {
-    if ((await lstat(path)).isSymbolicLink()) {
-      warnSymlink();
-      return;
-    }
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-  }
-  let fh;
-  try {
-    fh = await open(path, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0));
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === "ELOOP") {
-      warnSymlink();
-      return;
-    }
-    if (code !== "ENOENT") throw err;
-  }
+  const fh = await openGitignoreNofollow(path, output);
+  if (fh === null) return;
   try {
     const existing = fh !== undefined ? await fh.readFile("utf8") : "";
     const lines = existing.split("\n").map((l) => l.trim());
-    if (lines.includes(entry) || lines.includes(".sverka")) return;
+    if (lines.includes(".sverka/") || lines.includes(".sverka")) return;
     const addition =
       existing === "" || existing.endsWith("\n")
-        ? `${entry}\n`
-        : `\n${entry}\n`;
+        ? ".sverka/\n"
+        : "\n.sverka/\n";
     if (fh !== undefined) {
       await fh.appendFile(addition, "utf8");
     } else {
@@ -199,6 +169,44 @@ async function ensureGitignoreArtifactDir(
     }
   } finally {
     await fh?.close();
+  }
+}
+
+/** Open `.gitignore` without ever following a symlink.
+ * Returns the handle, undefined when the file does not exist, or null when
+ * it is a symlink (a warning is emitted and the caller skips scaffolding).
+ *
+ * Symlink rejection is layered: lstat catches it on every platform —
+ * O_NOFOLLOW is undefined on some (Windows), where the open-flag layer
+ * silently disappears — and the flag closes the lstat-to-open race where
+ * it exists. Writes then go through the single file descriptor, which a
+ * post-open path swap cannot redirect. */
+async function openGitignoreNofollow(
+  path: string,
+  output: OutputWriter,
+): Promise<Awaited<ReturnType<typeof open>> | null | undefined> {
+  const warnSymlink = () =>
+    output.errorLine(
+      `warning: ${path} is a symlink — skipping .gitignore scaffolding, add .sverka/ manually`,
+    );
+  try {
+    if ((await lstat(path)).isSymbolicLink()) {
+      warnSymlink();
+      return null;
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
+  try {
+    return await open(path, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0));
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ELOOP") {
+      warnSymlink();
+      return null;
+    }
+    if (code === "ENOENT") return undefined;
+    throw err;
   }
 }
 
