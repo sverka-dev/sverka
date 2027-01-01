@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import type { GlobalFlags, OutputWriter } from "../types.js";
 import { CliError, ExitCode } from "../types.js";
@@ -20,6 +21,9 @@ export interface InitArgs {
 
 function buildMinimalTemplate(pm: PmName): string {
   return [
+    "/* eslint-disable no-new -- sverka authoring DSL: constructors register",
+    "   themselves into the pipeline graph as a side effect; the values are",
+    "   the registrations, there is nothing to assign. */",
     'import { Project, Pipeline, ShellStep, Entry } from "@sverka/workflow";',
     "",
     'const proj = new Project("verify");',
@@ -36,6 +40,9 @@ function buildMinimalTemplate(pm: PmName): string {
 
 function buildFullTemplate(pm: PmName): string {
   return [
+    "/* eslint-disable no-new -- sverka authoring DSL: constructors register",
+    "   themselves into the pipeline graph as a side effect; the values are",
+    "   the registrations, there is nothing to assign. */",
     'import { Project, Pipeline, ShellStep, Entry } from "@sverka/workflow";',
     "",
     'const proj = new Project("verify");',
@@ -71,6 +78,9 @@ async function buildDetectedTemplate(root: string): Promise<string | null> {
   const rootList = checks.map((c) => JSON.stringify(c.checkId)).join(", ");
 
   return [
+    "/* eslint-disable no-new -- sverka authoring DSL: constructors register",
+    "   themselves into the pipeline graph as a side effect; the values are",
+    "   the registrations, there is nothing to assign. */",
     'import { Project, Pipeline, ShellStep, Entry, push } from "@sverka/workflow";',
     "",
     'const proj = new Project("verify");',
@@ -130,6 +140,91 @@ async function writeConfig(
       );
     }
     throw e;
+  }
+}
+
+/** Scaffold `.sverka/` into the root .gitignore — generated reports and
+ * run artifacts must never reach consumer lint/format gates or git.
+ * Creates the file when missing, appends when absent, never duplicates. */
+async function ensureGitignoreArtifactDir(
+  root: string,
+  output: OutputWriter,
+): Promise<void> {
+  const path = join(root, ".gitignore");
+  const fh = await openGitignoreNofollow(path, output);
+  if (fh === null) return;
+  try {
+    const existing = fh !== undefined ? await fh.readFile("utf8") : "";
+    const lines = existing.split("\n").map((l) => l.trim());
+    if (lines.includes(".sverka/") || lines.includes(".sverka")) return;
+    // the comment documents the carve-out: content a consumer intentionally
+    // commits under .sverka/ (agentic config surfaces) stays committable via
+    // a negation pattern, same as sverka's own repo does for examples/
+    const block =
+      "# sverka run artifacts — carve out committed content with !path lines\n" +
+      ".sverka/\n";
+    const addition =
+      existing === "" || existing.endsWith("\n") ? block : `\n${block}`;
+    if (fh !== undefined) {
+      await fh.appendFile(addition, "utf8");
+    } else {
+      // no file existed at open time — create exclusively, never overwrite
+      await writeFile(path, addition, { flag: "wx" });
+    }
+  } finally {
+    await fh?.close();
+  }
+}
+
+/** Open `.gitignore` without ever following a symlink.
+ * Returns the handle, undefined when the file does not exist, or null when
+ * it is a symlink (a warning is emitted and the caller skips scaffolding).
+ *
+ * Symlink rejection is layered: lstat catches it on every platform —
+ * O_NOFOLLOW is undefined on some (Windows), where the open-flag layer
+ * silently disappears — and the flag closes the lstat-to-open race where
+ * it exists. Writes then go through the single file descriptor, which a
+ * post-open path swap cannot redirect. */
+async function openGitignoreNofollow(
+  path: string,
+  output: OutputWriter,
+): Promise<Awaited<ReturnType<typeof open>> | null | undefined> {
+  const warnSymlink = () =>
+    output.errorLine(
+      `warning: ${path} is a symlink — skipping .gitignore scaffolding, add .sverka/ manually`,
+    );
+  try {
+    if ((await lstat(path)).isSymbolicLink()) {
+      warnSymlink();
+      return null;
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
+  try {
+    // Race-immune by construction: O_NOFOLLOW rejects a symlinked path at
+    // open time (ELOOP), and every subsequent read/append goes through this
+    // single file descriptor, which a post-open path swap cannot redirect.
+    // The lstat above exists only for platforms without O_NOFOLLOW, never
+    // as the correctness layer.
+    // codeql[js/file-system-race]
+    return await open(path, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0));
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ELOOP") {
+      warnSymlink();
+      return null;
+    }
+    if (code === "ENOENT") return undefined;
+    if (code === "EACCES" || code === "EPERM") {
+      // auxiliary scaffolding must never fail init itself — a read-only
+      // .gitignore simply means the consumer manages it deliberately
+      output.errorLine(
+        `warning: ${path} is not writable — skipping .gitignore scaffolding, add .sverka/ manually`,
+      );
+      return null;
+    }
+    throw err;
   }
 }
 
@@ -223,6 +318,7 @@ export async function initCommand(
     );
   }
   await writeConfig(configPath, content, Boolean(args.force));
+  await ensureGitignoreArtifactDir(global.root, output);
   emitInitResult(output, global.format, configPath, template, start);
   return ExitCode.Success;
 }

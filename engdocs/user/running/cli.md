@@ -14,6 +14,17 @@ Create a `sverka.config.ts` file with a default Construct-based workflow.
 | `--force`    | boolean | `false`   |                   | Overwrite existing config                                             |
 | `--detect`   | boolean | `false`   |                   | Generate config from detected project checks (overrides `--template`) |
 
+The generated config prepends an `eslint-disable no-new` header: the
+authoring DSL registers steps as constructor side effects, which strict
+lint setups (eslint/oxlint `no-new`) otherwise flag — the header keeps a
+freshly generated config green in consumer lint gates. Init also adds `.sverka/` to the root `.gitignore` so run artifacts and
+generated reports stay out of git and out of every tool that honors
+`.gitignore` (most linters and formatters do when configured to; eslint
+flat config needs `includeIgnoreFile` or global ignores of its own). The
+scaffolded entry carries a comment documenting the carve-out: content
+you intentionally commit under `.sverka/` (e.g. agentic config surfaces)
+stays committable through `!path` negation lines.
+
 ### `sverka validate`
 
 Synthesize the Definition Graph and run validators. Reports graph errors
