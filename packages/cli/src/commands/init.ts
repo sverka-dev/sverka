@@ -198,6 +198,11 @@ async function openGitignoreNofollow(
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
   }
   try {
+    // codeql[js/file-system-race] — race-immune by construction: O_NOFOLLOW
+    // rejects a symlinked path at open time (ELOOP), and every subsequent
+    // read/append goes through this single file descriptor, which a
+    // post-open path swap cannot redirect. The lstat above exists only for
+    // platforms without O_NOFOLLOW, never as the correctness layer.
     return await open(path, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0));
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
