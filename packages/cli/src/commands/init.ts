@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
-import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdir, open, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import type { GlobalFlags, OutputWriter } from "../types.js";
 import { CliError, ExitCode } from "../types.js";
@@ -151,28 +152,40 @@ async function ensureGitignoreArtifactDir(
 ): Promise<void> {
   const path = join(root, ".gitignore");
   const entry = ".sverka/";
-  let existing = "";
+  // Open with O_NOFOLLOW and operate on the single file handle throughout:
+  // an lstat-then-write sequence is a TOCTOU race (CodeQL js/file-system-race)
+  // and a repository-controlled symlink must never be written through. ELOOP
+  // is the nofollow rejection of a symlinked .gitignore.
+  let fh;
   try {
-    // lstat before reading: a repository-controlled .gitignore symlink must
-    // not be followed — writing through it would modify a target outside
-    // the project. Warn and skip instead of failing init over an auxiliary
-    // scaffold step.
-    const stat = await lstat(path);
-    if (stat.isSymbolicLink()) {
+    fh = await open(path, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0));
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ELOOP") {
       output.errorLine(
         `warning: ${path} is a symlink — skipping .gitignore scaffolding, add .sverka/ manually`,
       );
       return;
     }
-    existing = await readFile(path, "utf8");
-  } catch {
-    // missing file — create it below
+    if (code !== "ENOENT") throw err;
   }
-  const lines = existing.split("\n").map((l) => l.trim());
-  if (lines.includes(entry) || lines.includes(".sverka")) return;
-  const addition =
-    existing === "" || existing.endsWith("\n") ? `${entry}\n` : `\n${entry}\n`;
-  await writeFile(path, existing + addition, "utf8");
+  try {
+    const existing = fh !== undefined ? await fh.readFile("utf8") : "";
+    const lines = existing.split("\n").map((l) => l.trim());
+    if (lines.includes(entry) || lines.includes(".sverka")) return;
+    const addition =
+      existing === "" || existing.endsWith("\n")
+        ? `${entry}\n`
+        : `\n${entry}\n`;
+    if (fh !== undefined) {
+      await fh.appendFile(addition, "utf8");
+    } else {
+      // no file existed at open time — create exclusively, never overwrite
+      await writeFile(path, addition, { flag: "wx" });
+    }
+  } finally {
+    await fh?.close();
+  }
 }
 
 /** Emit the init result in the requested output format. */
