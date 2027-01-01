@@ -3,6 +3,16 @@ import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { main } from "../index.js";
+import { vi } from "vitest";
+
+// install tests observe spawnSync; everything else passes through
+vi.mock("node:child_process", async (importActual) => {
+  const actual = await importActual<typeof import("node:child_process")>();
+  return {
+    ...actual,
+    spawnSync: vi.fn(actual.spawnSync),
+  };
+});
 import {
   makeTempDir,
   cleanupTempDir,
@@ -83,6 +93,56 @@ describe("init command", () => {
     expect(code).toBe(0);
     expect(out.stderr.join("\n")).toMatch(/not writable/);
     await chmod(gi, 0o644);
+  });
+
+  it("runs the package-manager install when the project has install state — the dep must resolve", async () => {
+    // regression (#471): init wrote @sverka/workflow into package.json but
+    // never installed it — the consumer's own typecheck then failed on the
+    // generated config with TS2307. A lockfile means the project installs
+    // through the pm; the new dep must land in node_modules right away.
+    const { spawnSync } = await import("node:child_process");
+    await writeFile(join(dir, "package-lock.json"), "{}");
+    const out = new CaptureWriter();
+    await main(["init", "--root", dir], { output: out });
+    const calls = (spawnSync as unknown as { mock: { calls: unknown[][] } })
+      .mock.calls;
+    expect(
+      calls.some(
+        (c) =>
+          c[0] === "npm" &&
+          Array.isArray(c[1]) &&
+          (c[1] as string[]).includes("install"),
+      ),
+    ).toBe(true);
+  });
+
+  it("skips the install when the project was never installed — no lockfile, no node_modules", async () => {
+    // a bare directory has no install state: the consumer's own install run
+    // will pick the dep up; spawning one here would only surprise
+    const { spawnSync } = await import("node:child_process");
+    const out = new CaptureWriter();
+    await main(["init", "--root", dir], { output: out });
+    const calls = (spawnSync as unknown as { mock: { calls: unknown[][] } })
+      .mock.calls;
+    expect(
+      calls.some(
+        (c) => Array.isArray(c[1]) && (c[1] as string[]).includes("install"),
+      ),
+    ).toBe(false);
+  });
+
+  it("install failure warns with the manual command instead of failing init", async () => {
+    const { spawnSync } = await import("node:child_process");
+    await writeFile(join(dir, "package-lock.json"), "{}");
+    (
+      spawnSync as unknown as {
+        mockImplementationOnce: (f: unknown) => void;
+      }
+    ).mockImplementationOnce(() => ({ status: 1, stderr: "network down" }));
+    const out = new CaptureWriter();
+    const code = await main(["init", "--root", dir], { output: out });
+    expect(code).toBe(0);
+    expect(out.stderr.join("\n")).toMatch(/install/);
   });
 
   it("generated config carries a no-new lint disable — the DSL trips it in consumers", async () => {

@@ -25,6 +25,14 @@ scaffolded entry carries a comment documenting the carve-out: content
 you intentionally commit under `.sverka/` (e.g. agentic config surfaces)
 stays committable through `!path` negation lines.
 
+When init declares `@sverka/workflow` in the project's `package.json` and
+the project has install state (a lockfile or `node_modules`), init runs
+`<pm> install` so the dependency actually resolves — without it the
+consumer's own typecheck fails on the generated config with TS2307. The
+install is best-effort: a failure warns with the exact manual command
+instead of failing init. Projects with no install state yet are left
+alone — the first regular install picks the dep up.
+
 ### `sverka validate`
 
 Synthesize the Definition Graph and run validators. Reports graph errors

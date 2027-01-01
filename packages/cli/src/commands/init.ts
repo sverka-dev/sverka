@@ -9,6 +9,7 @@ import {
   detectPackageManager,
   ensureConstructsDependency,
 } from "../internal/config.js";
+import { installDependencies, shouldAutoInstall } from "../internal/install.js";
 import type { PmName } from "../internal/config.js";
 import { detectProjectChecks } from "../internal/detect.js";
 
@@ -323,6 +324,9 @@ export async function initCommand(
     );
   }
   await writeConfig(configPath, content, Boolean(args.force));
+  if (declared !== null && shouldAutoInstall(global.root)) {
+    installDependencies(global.root, detectPackageManager(global.root), output);
+  }
   await ensureGitignoreArtifactDir(global.root, output);
   emitInitResult(output, global.format, configPath, template, start);
   return ExitCode.Success;
