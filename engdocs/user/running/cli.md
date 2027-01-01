@@ -14,6 +14,13 @@ Create a `sverka.config.ts` file with a default Construct-based workflow.
 | `--force`    | boolean | `false`   |                   | Overwrite existing config                                             |
 | `--detect`   | boolean | `false`   |                   | Generate config from detected project checks (overrides `--template`) |
 
+The generated config prepends an `eslint-disable no-new` header: the
+authoring DSL registers steps as constructor side effects, which strict
+lint setups (eslint/oxlint `no-new`) otherwise flag — the header keeps a
+freshly generated config green in consumer lint gates. Init also adds
+`.sverka/` to the root `.gitignore` so run artifacts and generated
+reports never reach lint, format, or git.
+
 ### `sverka validate`
 
 Synthesize the Definition Graph and run validators. Reports graph errors

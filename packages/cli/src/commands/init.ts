@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import type { GlobalFlags, OutputWriter } from "../types.js";
 import { CliError, ExitCode } from "../types.js";
@@ -20,6 +20,9 @@ export interface InitArgs {
 
 function buildMinimalTemplate(pm: PmName): string {
   return [
+    "/* eslint-disable no-new -- sverka authoring DSL: constructors register",
+    "   themselves into the pipeline graph as a side effect; the values are",
+    "   the registrations, there is nothing to assign. */",
     'import { Project, Pipeline, ShellStep, Entry } from "@sverka/workflow";',
     "",
     'const proj = new Project("verify");',
@@ -36,6 +39,9 @@ function buildMinimalTemplate(pm: PmName): string {
 
 function buildFullTemplate(pm: PmName): string {
   return [
+    "/* eslint-disable no-new -- sverka authoring DSL: constructors register",
+    "   themselves into the pipeline graph as a side effect; the values are",
+    "   the registrations, there is nothing to assign. */",
     'import { Project, Pipeline, ShellStep, Entry } from "@sverka/workflow";',
     "",
     'const proj = new Project("verify");',
@@ -71,6 +77,9 @@ async function buildDetectedTemplate(root: string): Promise<string | null> {
   const rootList = checks.map((c) => JSON.stringify(c.checkId)).join(", ");
 
   return [
+    "/* eslint-disable no-new -- sverka authoring DSL: constructors register",
+    "   themselves into the pipeline graph as a side effect; the values are",
+    "   the registrations, there is nothing to assign. */",
     'import { Project, Pipeline, ShellStep, Entry, push } from "@sverka/workflow";',
     "",
     'const proj = new Project("verify");',
@@ -131,6 +140,25 @@ async function writeConfig(
     }
     throw e;
   }
+}
+
+/** Scaffold `.sverka/` into the root .gitignore — generated reports and
+ * run artifacts must never reach consumer lint/format gates or git.
+ * Creates the file when missing, appends when absent, never duplicates. */
+async function ensureGitignoreArtifactDir(root: string): Promise<void> {
+  const path = join(root, ".gitignore");
+  const entry = ".sverka/";
+  let existing = "";
+  try {
+    existing = await readFile(path, "utf8");
+  } catch {
+    // missing file — create it below
+  }
+  const lines = existing.split("\n").map((l) => l.trim());
+  if (lines.includes(entry) || lines.includes(".sverka")) return;
+  const addition =
+    existing === "" || existing.endsWith("\n") ? `${entry}\n` : `\n${entry}\n`;
+  await writeFile(path, existing + addition, "utf8");
 }
 
 /** Emit the init result in the requested output format. */
@@ -223,6 +251,7 @@ export async function initCommand(
     );
   }
   await writeConfig(configPath, content, Boolean(args.force));
+  await ensureGitignoreArtifactDir(global.root);
   emitInitResult(output, global.format, configPath, template, start);
   return ExitCode.Success;
 }

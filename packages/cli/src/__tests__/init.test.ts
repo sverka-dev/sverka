@@ -33,6 +33,37 @@ describe("init command", () => {
     expect(content).toContain('"verify"');
   });
 
+  it("scaffolds .sverka/ into .gitignore — creates the file when missing", async () => {
+    // regression: consumer lint gates picked up generated report artifacts
+    // under .sverka/ (nx-devkit biome produced 16 errors on report.html)
+    const out = new CaptureWriter();
+    await main(["init", "--root", dir], { output: out });
+    const gitignore = await readFile(join(dir, ".gitignore"), "utf8");
+    expect(gitignore).toContain(".sverka/");
+  });
+
+  it("appends .sverka/ to an existing .gitignore without duplicating", async () => {
+    await writeFile(join(dir, ".gitignore"), "node_modules/\n");
+    const out = new CaptureWriter();
+    await main(["init", "--root", dir], { output: out });
+    const first = await readFile(join(dir, ".gitignore"), "utf8");
+    expect(first).toContain("node_modules/");
+    expect(first).toContain(".sverka/");
+    // a second init must not duplicate the entry
+    await main(["init", "--root", dir, "--force"], { output: out });
+    const second = await readFile(join(dir, ".gitignore"), "utf8");
+    expect(second.split(".sverka/").length - 1).toBe(1);
+  });
+
+  it("generated config carries a no-new lint disable — the DSL trips it in consumers", async () => {
+    // regression: oxlint/eslint no-new flags constructor-registration DSL
+    // statements, failing consumer lint gates on a freshly generated config
+    const out = new CaptureWriter();
+    await main(["init", "--root", dir], { output: out });
+    const content = await readFile(join(dir, "sverka.config.ts"), "utf8");
+    expect(content).toContain("eslint-disable no-new");
+  });
+
   it("creates the root directory when --root does not exist", async () => {
     const nested = join(dir, "new", "project");
     const out = new CaptureWriter();
