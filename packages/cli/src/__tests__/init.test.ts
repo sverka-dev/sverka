@@ -258,6 +258,43 @@ describe("init command", () => {
     expect(vout.stderrText).not.toContain("warning");
   });
 
+  it("--detect mirrors nx targetDefaults dependencies into step edges", async () => {
+    // regression (#472): flat detection ignores the dependency graph nx
+    // already knows — a repo whose tests need build artifacts went red on
+    // the first generated run. nx.json targetDefaults is the honest source
+    // of truth for same-project target ordering.
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "x",
+        scripts: {
+          build: "nx run-many -t build",
+          test: "nx run-many -t test",
+          lint: "nx run-many -t lint",
+        },
+      }),
+    );
+    await writeFile(
+      join(dir, "nx.json"),
+      JSON.stringify({
+        targetDefaults: {
+          build: { dependsOn: ["^build"] },
+          test: { dependsOn: ["build"] },
+        },
+      }),
+    );
+    await initGitRepo(dir);
+    const out = new CaptureWriter();
+    await main(["init", "--root", dir, "--detect"], { output: out });
+    const content = await readFile(join(dir, "sverka.config.ts"), "utf8");
+    // test depends on build within the project; ^build is cross-project
+    // and must NOT appear as a step edge
+    expect(content).toMatch(
+      /new ShellStep\(ci, "test", \{[^}]*dependsOn: \["build"\]/,
+    );
+    expect(content).not.toContain("^build");
+  });
+
   it("--detect works without a git repository", async () => {
     await writeFile(
       join(dir, "package.json"),

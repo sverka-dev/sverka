@@ -28,6 +28,8 @@ export interface DetectedCheck {
   sarifOutput?: string;
   /** Where the check came from. */
   source: "planner" | "script";
+  /** Same-project target dependencies mirrored from nx targetDefaults. */
+  dependsOn?: string[];
 }
 
 /** package.json script names that map to pipeline steps. */
@@ -82,6 +84,32 @@ function isPhantomScriptStep(
  * Detect checks for the project at `root`: planner proposals (filtered to
  * real scripts) plus any known check scripts the planner did not cover.
  */
+/**
+ * Read same-project target dependencies from nx.json targetDefaults.
+ * Returns a map of target name to the targets it depends on within the
+ * project. `^target` entries are cross-project (upstream projects) and
+ * never become step edges — they order nx's internal execution, not the
+ * root-level pipeline. Missing or malformed nx.json yields an empty map.
+ */
+function readNxTargetDeps(root: string): Record<string, string[]> {
+  try {
+    const nx = JSON.parse(readFileSync(join(root, "nx.json"), "utf8")) as {
+      targetDefaults?: Record<string, { dependsOn?: unknown }>;
+    };
+    const out: Record<string, string[]> = {};
+    for (const [target, def] of Object.entries(nx.targetDefaults ?? {})) {
+      if (!Array.isArray(def.dependsOn)) continue;
+      const local = def.dependsOn.filter(
+        (d): d is string => typeof d === "string" && !d.startsWith("^"),
+      );
+      if (local.length > 0) out[target] = local;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 export async function detectProjectChecks(
   root: string,
 ): Promise<DetectedCheck[]> {
@@ -129,6 +157,18 @@ export async function detectProjectChecks(
       command: `${pm} run ${name}`,
       source: "script",
     });
+  }
+
+  // Mirror nx targetDefaults dependencies into step edges. nx knows the
+  // ordering already — flat detection dropping it sent repos whose tests
+  // need build artifacts red on their first generated run (#472). Edges
+  // pointing at undetected targets are dropped: a step cannot depend on
+  // a step that does not exist.
+  const nxDeps = readNxTargetDeps(root);
+  const ids = new Set(checks.map((c) => c.checkId));
+  for (const check of checks) {
+    const deps = (nxDeps[check.checkId] ?? []).filter((d) => ids.has(d));
+    if (deps.length > 0) check.dependsOn = deps;
   }
 
   return checks;

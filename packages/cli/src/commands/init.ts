@@ -73,6 +73,10 @@ async function buildDetectedTemplate(root: string): Promise<string | null> {
         ': { type: "artifact", fromStdout: true } }';
       return `new ShellStep(ci, ${id}, { command: ${cmd}, outputs: ${outputsDecl} });`;
     }
+    if (c.dependsOn !== undefined && c.dependsOn.length > 0) {
+      const deps = `[${c.dependsOn.map((d) => JSON.stringify(d)).join(", ")}]`;
+      return `new ShellStep(ci, ${id}, { command: ${cmd}, dependsOn: ${deps} });`;
+    }
     return `new ShellStep(ci, ${id}, { command: ${cmd} });`;
   });
   const rootList = checks.map((c) => JSON.stringify(c.checkId)).join(", ");
