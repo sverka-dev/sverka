@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { constants } from "node:fs";
-import { mkdir, open, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import type { GlobalFlags, OutputWriter } from "../types.js";
 import { CliError, ExitCode } from "../types.js";
@@ -156,15 +156,29 @@ async function ensureGitignoreArtifactDir(
   // an lstat-then-write sequence is a TOCTOU race (CodeQL js/file-system-race)
   // and a repository-controlled symlink must never be written through. ELOOP
   // is the nofollow rejection of a symlinked .gitignore.
+  // Reject symlinks at lstat first — O_NOFOLLOW is undefined on some
+  // platforms (Windows), where the open-flag layer silently disappears
+  // and a repository-controlled symlink would be written through. The
+  // flag stays as the race-free second layer where it exists.
+  const warnSymlink = () =>
+    output.errorLine(
+      `warning: ${path} is a symlink — skipping .gitignore scaffolding, add .sverka/ manually`,
+    );
+  try {
+    if ((await lstat(path)).isSymbolicLink()) {
+      warnSymlink();
+      return;
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
   let fh;
   try {
     fh = await open(path, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0));
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === "ELOOP") {
-      output.errorLine(
-        `warning: ${path} is a symlink — skipping .gitignore scaffolding, add .sverka/ manually`,
-      );
+      warnSymlink();
       return;
     }
     if (code !== "ENOENT") throw err;
