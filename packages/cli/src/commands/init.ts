@@ -216,6 +216,14 @@ async function openGitignoreNofollow(
       return null;
     }
     if (code === "ENOENT") return undefined;
+    if (code === "EACCES" || code === "EPERM") {
+      // auxiliary scaffolding must never fail init itself — a read-only
+      // .gitignore simply means the consumer manages it deliberately
+      output.errorLine(
+        `warning: ${path} is not writable — skipping .gitignore scaffolding, add .sverka/ manually`,
+      );
+      return null;
+    }
     throw err;
   }
 }

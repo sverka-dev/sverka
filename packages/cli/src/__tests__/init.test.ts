@@ -71,6 +71,20 @@ describe("init command", () => {
     expect(out.stderr.join("\n")).toMatch(/symlink/);
   });
 
+  it("read-only .gitignore warns and skips instead of failing init", async () => {
+    // regression: scaffolding is auxiliary — a consumer-managed read-only
+    // ignore file must not fail the whole init
+    const { chmod } = await import("node:fs/promises");
+    const gi = join(dir, ".gitignore");
+    await writeFile(gi, "node_modules/\n");
+    await chmod(gi, 0o444);
+    const out = new CaptureWriter();
+    const code = await main(["init", "--root", dir], { output: out });
+    expect(code).toBe(0);
+    expect(out.stderr.join("\n")).toMatch(/not writable/);
+    await chmod(gi, 0o644);
+  });
+
   it("generated config carries a no-new lint disable — the DSL trips it in consumers", async () => {
     // regression: oxlint/eslint no-new flags constructor-registration DSL
     // statements, failing consumer lint gates on a freshly generated config
