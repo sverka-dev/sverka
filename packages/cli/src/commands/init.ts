@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import type { GlobalFlags, OutputWriter } from "../types.js";
 import { CliError, ExitCode } from "../types.js";
@@ -145,11 +145,25 @@ async function writeConfig(
 /** Scaffold `.sverka/` into the root .gitignore — generated reports and
  * run artifacts must never reach consumer lint/format gates or git.
  * Creates the file when missing, appends when absent, never duplicates. */
-async function ensureGitignoreArtifactDir(root: string): Promise<void> {
+async function ensureGitignoreArtifactDir(
+  root: string,
+  output: OutputWriter,
+): Promise<void> {
   const path = join(root, ".gitignore");
   const entry = ".sverka/";
   let existing = "";
   try {
+    // lstat before reading: a repository-controlled .gitignore symlink must
+    // not be followed — writing through it would modify a target outside
+    // the project. Warn and skip instead of failing init over an auxiliary
+    // scaffold step.
+    const stat = await lstat(path);
+    if (stat.isSymbolicLink()) {
+      output.errorLine(
+        `warning: ${path} is a symlink — skipping .gitignore scaffolding, add .sverka/ manually`,
+      );
+      return;
+    }
     existing = await readFile(path, "utf8");
   } catch {
     // missing file — create it below
@@ -251,7 +265,7 @@ export async function initCommand(
     );
   }
   await writeConfig(configPath, content, Boolean(args.force));
-  await ensureGitignoreArtifactDir(global.root);
+  await ensureGitignoreArtifactDir(global.root, output);
   emitInitResult(output, global.format, configPath, template, start);
   return ExitCode.Success;
 }

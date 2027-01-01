@@ -55,6 +55,20 @@ describe("init command", () => {
     expect(second.split(".sverka/").length - 1).toBe(1);
   });
 
+  it("does not write through a .gitignore symlink — warns and skips", async () => {
+    // security regression: a hostile or odd repo could carry .gitignore as a
+    // symlink to a writable path outside the project; init must not follow it
+    const { symlink } = await import("node:fs/promises");
+    const outside = join(dir, "outside-target");
+    await writeFile(outside, "do-not-touch\n");
+    await symlink(outside, join(dir, ".gitignore"));
+    const out = new CaptureWriter();
+    await main(["init", "--root", dir], { output: out });
+    const content = await readFile(outside, "utf8");
+    expect(content).toBe("do-not-touch\n");
+    expect(out.stderr.join("\n")).toMatch(/symlink/);
+  });
+
   it("generated config carries a no-new lint disable — the DSL trips it in consumers", async () => {
     // regression: oxlint/eslint no-new flags constructor-registration DSL
     // statements, failing consumer lint gates on a freshly generated config
