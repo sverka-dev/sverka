@@ -111,7 +111,10 @@ describe("init command", () => {
         (c) =>
           c[0] === "npm" &&
           Array.isArray(c[1]) &&
-          (c[1] as string[]).includes("install"),
+          (c[1] as string[]).includes("install") &&
+          // lifecycle hooks of an unchecked-out repo are arbitrary code —
+          // the implicit install must never execute them
+          (c[1] as string[]).includes("--ignore-scripts"),
       ),
     ).toBe(true);
   });

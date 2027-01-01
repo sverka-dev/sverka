@@ -37,7 +37,12 @@ export function installDependencies(
   pm: PmName,
   output: OutputWriter,
 ): boolean {
-  const result = spawnSync(pm, ["install"], {
+  // --ignore-scripts: init runs inside checkouts the user did not write —
+  // lifecycle hooks (preinstall/postinstall/prepare) are arbitrary code
+  // with the user's permissions, and a scaffolding step must never execute
+  // them implicitly. Consumers whose builds need hooks run the full
+  // install themselves; the dependency tree resolves either way.
+  const result = spawnSync(pm, ["install", "--ignore-scripts"], {
     cwd: root,
     stdio: "pipe",
     timeout: 300_000,
