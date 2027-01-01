@@ -1,3 +1,18 @@
+## 0.2.53 (2027-01-01)
+
+### 🚀 Features
+
+- **cli:** init scaffolds consumer hygiene — gitignore for .sverka/ + no-new lint header ([#469](https://github.com/sverka-dev/sverka/pull/469), [#464](https://github.com/sverka-dev/sverka/issues/464), [#465](https://github.com/sverka-dev/sverka/issues/465))
+
+### 🩹 Fixes
+
+- **ci:** probe published tarballs in parallel — worst case is one deadline, not N ([#470](https://github.com/sverka-dev/sverka/pull/470), [#468](https://github.com/sverka-dev/sverka/issues/468))
+
+### ❤️ Thank You
+
+- Devin AI
+- Petr Plenkov @ThePlenkov
+
 ## 0.2.52 (2026-12-31)
 
 ### 🩹 Fixes
