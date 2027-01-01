@@ -158,6 +158,7 @@ jobs:
         if: steps.version.outputs.released == 'true' || github.event_name == 'workflow_dispatch'
         run: |
           failed=0
+          probefile=$(mktemp)
           # Publish exactly the packages `nx release` versions — the lockstep
           # group in nx.json. A package outside that group keeps its own
           # version and is not on npm: publishing it fails with a 404 and
@@ -226,43 +227,69 @@ jobs:
                 fi
                 rm -f "$publog"
               fi
-              # A version is not served instantly — the registry (and its
-              # CDN) needs a moment to publish the tarball. Probe over a few
-              # minutes before calling it broken, otherwise the check fails
-              # the release on a propagation delay (the registry regularly
-              # needs well over the old 20 seconds for a first publish, while
-              # a later publish of the same run is already served). The
-              # deadline caps the whole probe, and both requests carry their
-              # own timeout — a stalled request must not hold the release
-              # open.
-              #
-              # Ten minutes, because the delay is not bounded by anything
-              # the publisher controls: a 0.2.42 publish was registered and
-              # unserved for more than three. A failed publish is recovered
-              # by dispatching this workflow again — it publishes the
-              # versions that are missing and re-checks the ones that are
-              # out.
-              fetchable=0
-              deadline=$(( $(date +%s) + 600 ))
-              probe=0
-              while [ "$(date +%s)" -lt "$deadline" ]; do
-                probe=$((probe + 1))
-                tarball=$(npm view "$name@$version" dist.tarball --fetch-timeout=20000 --fetch-retries=0 2>/dev/null || echo "")
-                if [ -n "$tarball" ] && curl -sfI --max-time 30 "$tarball" >/dev/null 2>&1; then
-                  fetchable=1
-                  break
-                fi
-                echo "::warning::$name@$version is registered but not served yet — probing again ($probe)"
-                sleep 30
-              done
-              if [ "$fetchable" -eq 1 ]; then
-                echo "$name@$version is on npm (tarball fetchable)"
-              else
-                echo "::error::$name@$version is registered but its tarball is not fetchable — npm install of this package would fail"
-                failed=1
-              fi
+              # Probing is deferred to a parallel phase after the publish
+              # loop — sequential probing multiplies worst-case latency by
+              # package count, while CDN propagation is independent per
+              # package.
+              echo "$name $version" >> "$probefile"
             fi
           done
+
+          # Probe phase: every published/registered package is probed in
+          # parallel as a background job. A version is not served instantly
+          # — the registry (and its CDN) needs a moment to publish the
+          # tarball. Probe over a few minutes before calling it broken,
+          # otherwise the check fails the release on a propagation delay
+          # (the registry regularly needs well over the old 20 seconds for
+          # a first publish, while a later publish of the same run is
+          # already served). The deadline caps each probe, and both requests
+          # carry their own timeout — a stalled request must not hold the
+          # release open.
+          #
+          # Ten minutes, because the delay is not bounded by anything the
+          # publisher controls: a 0.2.42 publish was registered and unserved
+          # for more than three. A failed publish is recovered by
+          # dispatching this workflow again — it publishes the versions that
+          # are missing and re-checks the ones that are out.
+          probe_one() {
+            local pname="$1" pversion="$2" result="$3" plog="$4"
+            local deadline=$(( $(date +%s) + 600 ))
+            local probe=0
+            while [ "$(date +%s)" -lt "$deadline" ]; do
+              probe=$((probe + 1))
+              local tarball
+              tarball=$(npm view "$pname@$pversion" dist.tarball --fetch-timeout=20000 --fetch-retries=0 2>/dev/null || echo "")
+              if [ -n "$tarball" ] && curl -sfI --max-time 30 "$tarball" >/dev/null 2>&1; then
+                echo ok > "$result"
+                echo "$pname@$pversion is on npm (tarball fetchable)" >> "$plog"
+                return 0
+              fi
+              echo "::warning::$pname@$pversion is registered but not served yet — probing again ($probe)" >> "$plog"
+              sleep 30
+            done
+            echo fail > "$result"
+          }
+          probedir=$(mktemp -d)
+          idx=0
+          while read -r pname pversion; do
+            [ -n "$pname" ] || continue
+            idx=$((idx + 1))
+            # keyed by index, not name: scoped names carry a slash and would
+            # break the file path
+            probe_one "$pname" "$pversion" "$probedir/$idx.result" "$probedir/$idx.log" &
+          done < "$probefile"
+          wait
+          idx=0
+          while read -r pname pversion; do
+            [ -n "$pname" ] || continue
+            idx=$((idx + 1))
+            cat "$probedir/$idx.log" 2>/dev/null || true
+            if [ "$(cat "$probedir/$idx.result" 2>/dev/null)" != "ok" ]; then
+              echo "::error::$pname@$pversion is registered but its tarball is not fetchable — npm install of this package would fail"
+              failed=1
+            fi
+          done < "$probefile"
+          rm -rf "$probedir" "$probefile"
           exit $failed
         env:
           NPM_CONFIG_PROVENANCE: "true"
