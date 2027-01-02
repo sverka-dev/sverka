@@ -6,13 +6,19 @@
 A preset is the standard pipeline for an ecosystem as one import instead of
 hand-written steps. `@sverka/preset-node` ships the canonical node chain —
 build → typecheck → lint → test — as a factory function. Composition is
-authoring-time, not a merge protocol: see Spec 58 for the design and the
+authoring-time, not a merge protocol: see [Spec 58](https://github.com/sverka-dev/sverka/blob/main/specs/58-config-composition/spec.md) for the design and the
 generic-merge dead end it replaced.
 
 ## Usage
 
 ```ts
-import { Project, ShellStep } from "@sverka/workflow";
+import {
+  Project,
+  ShellStep,
+  Entry,
+  push,
+  changeRequest,
+} from "@sverka/workflow";
 import { nodePipeline } from "@sverka/preset-node";
 
 const proj = new Project("verify");
@@ -30,6 +36,17 @@ const ci = nodePipeline(proj, {
 new ShellStep(ci, "e2e", {
   command: "bun run test:e2e",
   dependsOn: ["build"],
+});
+
+// Entries select what runs — added steps run only when reachable backward
+// from a root, so e2e must be named explicitly here.
+new Entry(ci, "on-push", {
+  trigger: push(),
+  roots: ["test", "e2e"],
+});
+new Entry(ci, "on-pr", {
+  trigger: changeRequest(),
+  roots: ["test", "e2e"],
 });
 
 export default proj;
@@ -58,5 +75,5 @@ export default proj;
 
 - **Sharing is npm.** A team's shared config is a package exporting preset
   factories with its own defaults. Consumers version it through
-  devDependencies; updates flow through dependabot/renovate. There is no
-  registry or hub.
+  devDependencies; updates flow through dependabot/renovate. Config sharing has no
+  registry or resolution protocol of its own — npm is the whole mechanism.
