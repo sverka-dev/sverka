@@ -117,6 +117,9 @@ const onboardingE2e = new ShellStep(ci, "onboarding-e2e", {
   // dist exports (file:/link: copy the checkout), so the build must happen
   // in-job — the nx cache keeps the repeat near-instant locally.
   command: "bun run build && bun scripts/onboarding-e2e.ts",
+  // shell operators need the shell runtime — the host driver rejects
+  // `&&` in a bare command before anything starts
+  runtime: { shell: "sh" },
   dependsOn: [build.node.id],
 });
 
