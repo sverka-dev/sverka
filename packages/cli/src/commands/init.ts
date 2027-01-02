@@ -8,9 +8,9 @@ import type { WriteFileOptions } from "node:fs";
 import {
   detectPackageManager,
   ensureConstructsDependency,
+  loadConfig,
 } from "../internal/config.js";
 import { installDependencies, shouldAutoInstall } from "../internal/install.js";
-import { loadConfig } from "../internal/config.js";
 import { synthesize } from "@sverka/workflow";
 import type { PmName } from "../internal/config.js";
 import { detectProjectChecks } from "../internal/detect.js";
@@ -242,25 +242,40 @@ async function openGitignoreNofollow(
  * run. A config that loads is proof onboarding worked; a failure is
  * expected state when the dependency install was skipped or failed —
  * the user was already warned — so the loop warns instead of failing.
+ * Human-oriented lines print in text format only: json consumers read
+ * stdout as data, and stderr progress would duplicate the hint in the
+ * structured result.
  */
 async function emitValidationLoop(
   configPath: string,
+  root: string,
+  format: GlobalFlags["format"],
   output: OutputWriter,
 ): Promise<void> {
+  let parts: string[];
   try {
     const project = await loadConfig(configPath);
     const graph = synthesize(project);
-    const parts = graph.project.pipelines.map(
+    parts = graph.project.pipelines.map(
       (p) => `${p.id}: ${p.steps.length} steps`,
     );
-    output.errorLine(`validation: config loads — ${parts.join(", ")}`);
-    output.errorLine("next: `sverka run` executes the pipeline locally");
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
     output.errorLine(
-      `validation: could not load the generated config yet (${reason}) — it resolves once dependencies are installed`,
+      `validation: could not validate the generated config yet (${reason}) — it resolves once dependencies are installed`,
     );
+    return;
   }
+  if (format === "json") return;
+  output.writeLine(`validation: config loads — ${parts.join(", ")}`);
+  const custom = configPath !== join(root, "sverka.config.ts");
+  output.writeLine(
+    custom
+      ? "next: `sverka run --config " +
+          configPath +
+          "` executes the pipeline locally"
+      : "next: `sverka run` executes the pipeline locally",
+  );
 }
 
 function emitInitResult(
@@ -355,7 +370,7 @@ export async function initCommand(
     installDependencies(global.root, pm, output);
   }
   await ensureGitignoreArtifactDir(global.root, output);
-  await emitValidationLoop(configPath, output);
+  await emitValidationLoop(configPath, global.root, global.format, output);
   emitInitResult(output, global.format, configPath, template, start);
   return ExitCode.Success;
 }
