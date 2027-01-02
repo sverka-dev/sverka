@@ -1,3 +1,14 @@
+## 0.2.54 (2027-01-02)
+
+### 🚀 Features
+
+- **cli:** detect mirrors nx targetDefaults into step edges ([#474](https://github.com/sverka-dev/sverka/pull/474), [#472](https://github.com/sverka-dev/sverka/issues/472))
+
+### ❤️ Thank You
+
+- Devin AI
+- Petr Plenkov @ThePlenkov
+
 ## 0.2.53 (2027-01-01)
 
 ### 🚀 Features
