@@ -1,3 +1,14 @@
+## 0.2.55 (2027-01-02)
+
+### 🚀 Features
+
+- **cli:** init runs the package-manager install — a declared dep must resolve ([#473](https://github.com/sverka-dev/sverka/pull/473), [#471](https://github.com/sverka-dev/sverka/issues/471))
+
+### ❤️ Thank You
+
+- Devin AI
+- Petr Plenkov @ThePlenkov
+
 ## 0.2.54 (2027-01-02)
 
 ### 🚀 Features
