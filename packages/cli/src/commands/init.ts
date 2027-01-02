@@ -9,6 +9,7 @@ import {
   detectPackageManager,
   ensureConstructsDependency,
 } from "../internal/config.js";
+import { installDependencies, shouldAutoInstall } from "../internal/install.js";
 import type { PmName } from "../internal/config.js";
 import { detectProjectChecks } from "../internal/detect.js";
 
@@ -285,6 +286,7 @@ export async function initCommand(
   let content: string;
   let template: string;
 
+  const pm = detectPackageManager(global.root);
   if (args.detect) {
     // The scaffold root may not exist yet (e.g. a create-* style target
     // directory) — create it before detection reads from it.
@@ -300,13 +302,11 @@ export async function initCommand(
       output.debug(
         "init: detection found no checks, falling back to minimal template",
       );
-      const pm = detectPackageManager(global.root);
       content = buildMinimalTemplate(pm);
       template = "minimal";
     }
   } else {
     template = args.template ?? "minimal";
-    const pm = detectPackageManager(global.root);
     output.debug(
       `init: root=${global.root} template=${template} pm=${pm} force=${Boolean(args.force)}`,
     );
@@ -323,6 +323,9 @@ export async function initCommand(
     );
   }
   await writeConfig(configPath, content, Boolean(args.force));
+  if (declared !== null && shouldAutoInstall(global.root)) {
+    installDependencies(global.root, pm, output);
+  }
   await ensureGitignoreArtifactDir(global.root, output);
   emitInitResult(output, global.format, configPath, template, start);
   return ExitCode.Success;
