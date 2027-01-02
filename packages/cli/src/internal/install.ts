@@ -67,7 +67,7 @@ function resolveOnPath(pm: PmName): string | undefined {
       // a directory named `npm` in an early PATH entry must not shadow
       // the real binary later in the list
       if (!st.isFile()) continue;
-      // POSIX executability: the mode bits are the honest check —
+      // POSIX: the mode bits are the honest executable check —
       // accessSync(X_OK) agrees but costs a second syscall
       if (process.platform !== "win32" && (st.mode & 0o111) === 0) continue;
       return full;
