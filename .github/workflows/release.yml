@@ -224,7 +224,13 @@ jobs:
                   # flaky lookup could downgrade a real auth regression.
                   viewlog=$(mktemp)
                   npm view "$name" version >"$viewlog" 2>&1
-                  if grep -qiE 'ENEEDAUTH|E401|401 Unauthorized|You must be logged in|authenticate' "$publog" \
+                  # The auth-shaped publish failure is E401-ish for a
+                  # package that exists without trust, but for a package that
+                  # was NEVER published npm answers E404 on the PUT itself
+                  # ("could not be found or you do not have permission") —
+                  # observed on @sverka/preset-node's first publish. Both
+                  # shapes name the same remediation.
+                  if grep -qiE 'ENEEDAUTH|E401|401 Unauthorized|You must be logged in|authenticate|404 Not Found - PUT' "$publog" \
                     && grep -qiE 'E404|404 Not Found' "$viewlog"; then
                     echo "::warning::could not publish $name@$version — the package is new and has no trusted publisher yet. Run the one-time bootstrap: npm trust github $name --file release.yml --repo sverka-dev/sverka --allow-publish"
                     rm -f "$publog" "$viewlog"
