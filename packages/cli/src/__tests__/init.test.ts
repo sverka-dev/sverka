@@ -192,9 +192,9 @@ describe("init command", () => {
     expect(code).toBe(0);
     // bare dir: no install state, no node_modules — load must fail on the
     // missing @sverka/workflow and degrade to the warning path
-    expect(
-      out.stderr.join("\n") + out.stdoutText,
-    ).toMatch(/validation: (config loads|could not load)/);
+    expect(out.stderr.join("\n") + out.stdoutText).toMatch(
+      /validation: (config loads|could not load)/,
+    );
   });
 
   it("generated config carries a no-new lint disable — the DSL trips it in consumers", async () => {
