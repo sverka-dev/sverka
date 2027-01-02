@@ -130,6 +130,11 @@ for (const fixture of FIXTURES) {
     if (fixture.expectDependsOn && !config.includes("dependsOn")) {
       fail(`${fixture.name}: nx targetDefaults edges missing from config`);
     }
+    if (fixture.pm === "bun" && !config.includes("bun run")) {
+      fail(
+        `${fixture.name}: packageManager detection lost — commands are not bun run`,
+      );
+    }
 
     const installed = existsSync(
       join(dir, "node_modules", "@sverka", "workflow"),

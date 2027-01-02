@@ -45,7 +45,14 @@ function scriptSuppression(pm: PmName): {
   if (pm === "yarn") {
     return {
       args: [],
-      env: { YARN_ENABLE_SCRIPTS: "false", YARN_IGNORE_SCRIPTS: "true" },
+      env: {
+        YARN_ENABLE_SCRIPTS: "false",
+        YARN_IGNORE_SCRIPTS: "true",
+        // a checkout-controlled yarnPath in .yarnrc.yml would redirect the
+        // yarn binary itself into repo-supplied code — the env key is
+        // yarn's supported neutralization
+        YARN_IGNORE_PATH: "1",
+      },
     };
   }
   return { args: ["--ignore-scripts"], env: {} };
@@ -112,6 +119,11 @@ export function installDependencies(
     return false;
   }
   const suppression = scriptSuppression(pm);
+  // stdio is ignored for output-safety, so say the install started —
+  // otherwise init looks hung for the whole duration of a slow registry
+  output.errorLine(
+    `installing dependencies with ${pm} (lifecycle scripts suppressed)...`,
+  );
   const result = spawnSync(binary, ["install", ...suppression.args], {
     cwd: root,
     stdio: "ignore",
