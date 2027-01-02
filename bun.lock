@@ -32,7 +32,7 @@
     },
     "packages/arena": {
       "name": "@sverka/arena",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "bin": {
         "sverka-arena": "dist/bin.mjs",
       },
@@ -50,7 +50,7 @@
     },
     "packages/benchmark": {
       "name": "@sverka/benchmark",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "bin": {
         "sverka-benchmark": "dist/bin.mjs",
       },
@@ -66,7 +66,7 @@
     },
     "packages/cli": {
       "name": "sverka",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "bin": {
         "sverka": "dist/bin.mjs",
       },
@@ -98,7 +98,7 @@
     },
     "packages/cli-scoped": {
       "name": "@sverka/cli",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "bin": {
         "sverka": "dist/bin.mjs",
       },
@@ -113,7 +113,7 @@
     },
     "packages/compiler": {
       "name": "@sverka/compiler",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "dependencies": {
         "@sverka/workflow": "workspace:*",
         "yaml": "^2.9.1",
@@ -126,7 +126,7 @@
     },
     "packages/create-sverka": {
       "name": "create-sverka",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "bin": {
         "create-sverka": "dist/bin.mjs",
       },
@@ -136,7 +136,7 @@
     },
     "packages/hub": {
       "name": "@sverka/hub",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "dependencies": {
         "@sverka/sarif-viewer-web": "workspace:*",
         "@sverka/ui": "workspace:*",
@@ -150,7 +150,7 @@
     },
     "packages/playground": {
       "name": "@sverka/playground",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "dependencies": {
         "@sverka/sarif-viewer-web": "workspace:*",
         "fflate": "0.8.3",
@@ -166,7 +166,7 @@
     },
     "packages/plugin-mcp": {
       "name": "@sverka/plugin-mcp",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "dependencies": {
         "@modelcontextprotocol/sdk": "1.32.1",
         "@sverka/compiler": "workspace:*",
@@ -179,7 +179,7 @@
     },
     "packages/reporter": {
       "name": "@sverka/reporter",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "dependencies": {
         "@dagrejs/dagre": "3.1.1",
         "@sverka/runtime": "workspace:*",
@@ -197,7 +197,7 @@
     },
     "packages/runtime": {
       "name": "@sverka/runtime",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "dependencies": {
         "@sverka/workflow": "workspace:*",
       },
@@ -209,7 +209,7 @@
     },
     "packages/sarif-viewer-tui": {
       "name": "@sverka/sarif-viewer-tui",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "bin": {
         "sarif-viewer-tui": "dist/bin.mjs",
       },
@@ -231,7 +231,7 @@
     },
     "packages/sarif-viewer-web": {
       "name": "@sverka/sarif-viewer-web",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "bin": {
         "sarif-viewer-web": "dist/bin.mjs",
       },
@@ -246,7 +246,7 @@
     },
     "packages/sdk": {
       "name": "@sverka/sdk",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "dependencies": {
         "@sverka/runtime": "workspace:*",
         "@sverka/verification": "workspace:*",
@@ -261,7 +261,7 @@
     },
     "packages/storage": {
       "name": "@sverka/storage",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "dependencies": {
         "@sverka/runtime": "workspace:*",
         "@sverka/verification": "workspace:*",
@@ -274,7 +274,7 @@
     },
     "packages/ui": {
       "name": "@sverka/ui",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "dependencies": {
         "@sverka/sarif-viewer-web": "workspace:*",
         "@sverka/verification": "workspace:*",
@@ -287,7 +287,7 @@
     },
     "packages/verification": {
       "name": "@sverka/verification",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "dependencies": {
         "@sverka/workflow": "workspace:*",
       },
@@ -299,7 +299,7 @@
     },
     "packages/workflow": {
       "name": "@sverka/workflow",
-      "version": "0.2.55",
+      "version": "0.2.56",
       "dependencies": {
         "constructs": "10.8.1",
       },

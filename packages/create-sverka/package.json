@@ -1,6 +1,6 @@
 {
   "name": "create-sverka",
-  "version": "0.2.55",
+  "version": "0.2.56",
   "description": "Scaffold a Sverka project — `npm create sverka` / `bun create sverka`",
   "license": "MIT",
   "sideEffects": false,
