@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { delimiter } from "node:path";
 import { join } from "node:path";
 import type { OutputWriter } from "../types.js";
 import type { PmName } from "./config.js";
@@ -52,6 +53,27 @@ function scriptSuppression(pm: PmName): {
 }
 
 /**
+ * Resolve the package-manager executable on PATH to an absolute path.
+ * .cmd/.bat/.exe shims are tried on Windows, the bare name elsewhere.
+ * Returns undefined when the manager is not installed.
+ */
+function resolveOnPath(pm: PmName): string | undefined {
+  const pathEnv = process.env.PATH ?? "";
+  const candidates =
+    process.platform === "win32"
+      ? [`${pm}.cmd`, `${pm}.exe`, `${pm}.bat`, pm]
+      : [pm];
+  for (const entry of pathEnv.split(delimiter)) {
+    if (entry === "") continue;
+    for (const name of candidates) {
+      const full = join(entry, name);
+      if (existsSync(full)) return full;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Run `<pm> install` in the project root. Best-effort: a failure warns
  * with the exact manual command instead of failing init — the config is
  * written and correct, only the dependency tree is missing. Returns true
@@ -67,15 +89,25 @@ export function installDependencies(
   pm: PmName,
   output: OutputWriter,
 ): boolean {
+  const binary = resolveOnPath(pm);
+  if (binary === undefined) {
+    output.errorLine(
+      `warning: \`${pm}\` not found on PATH — run \`${pm} install\` manually to install the declared @sverka/workflow dependency`,
+    );
+    return false;
+  }
   const suppression = scriptSuppression(pm);
-  const result = spawnSync(pm, ["install", ...suppression.args], {
+  // Absolute path always: bare-name resolution on Windows searches the
+  // current directory, so a checkout carrying a same-named executable
+  // would run as the user. .cmd shims cannot spawn without a shell, so
+  // on Windows the resolved path goes to the shell pre-quoted (paths
+  // under Program Files carry spaces); arguments are fixed constants.
+  const command = process.platform === "win32" ? `"${binary}"` : binary;
+  const result = spawnSync(command, ["install", ...suppression.args], {
     cwd: root,
     stdio: "ignore",
     timeout: 300_000,
     env: { ...process.env, ...suppression.env },
-    // npm/pnpm/yarn resolve to .cmd shims on Windows, which plain spawn
-    // cannot execute; the args carry no user input, so shell expansion
-    // is safe here
     shell: process.platform === "win32",
   });
   if (result.status === 0) return true;

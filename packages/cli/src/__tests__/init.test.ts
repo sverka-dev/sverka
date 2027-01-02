@@ -112,7 +112,10 @@ describe("init command", () => {
     expect(
       calls.some(
         (c) =>
-          c[0] === "npm" &&
+          // resolved to an absolute path off PATH — bare-name lookup on
+          // Windows would search the current directory first
+          typeof c[0] === "string" &&
+          (c[0] as string).endsWith("npm") &&
           Array.isArray(c[1]) &&
           (c[1] as string[]).includes("install") &&
           // lifecycle hooks of an unchecked-out repo are arbitrary code —
@@ -149,6 +152,22 @@ describe("init command", () => {
     const code = await main(["init", "--root", dir], { output: out });
     expect(code).toBe(0);
     expect(out.stderr.join("\n")).toContain("`npm install` failed");
+  });
+
+  it("warns and skips when the package manager is absent from PATH", async () => {
+    // regression: a missing pm must degrade to the manual instruction,
+    // never crash init or spawn nothing silently
+    const realPath = process.env.PATH;
+    process.env.PATH = "";
+    try {
+      await writeFile(join(dir, "package-lock.json"), "{}");
+      const out = new CaptureWriter();
+      const code = await main(["init", "--root", dir], { output: out });
+      expect(code).toBe(0);
+      expect(out.stderr.join("\n")).toContain("not found on PATH");
+    } finally {
+      process.env.PATH = realPath;
+    }
   });
 
   it("generated config carries a no-new lint disable — the DSL trips it in consumers", async () => {
