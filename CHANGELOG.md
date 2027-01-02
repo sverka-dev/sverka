@@ -1,3 +1,14 @@
+## 0.2.57 (2027-01-02)
+
+### 🚀 Features
+
+- **preset-node:** the canonical node pipeline as one factory — Spec 58 composition ([#478](https://github.com/sverka-dev/sverka/pull/478))
+
+### ❤️ Thank You
+
+- Devin AI
+- Petr Plenkov @ThePlenkov
+
 ## 0.2.56 (2027-01-02)
 
 ### 🚀 Features
