@@ -82,4 +82,17 @@ describe("nodePipeline — Spec 58 test plan", () => {
     expect(ci.node.id).toBe("ci");
     expect(ids(ci)).toEqual(["build", "typecheck", "lint", "test"]);
   });
+
+  it("7. unknown checks and stepProps keys fail loud — a typo never silently drops a check", () => {
+    expect(() =>
+      nodePipeline(new Project("verify"), {
+        checks: ["build", "tests" as never],
+      }),
+    ).toThrow(/unknown check 'tests'/);
+    expect(() =>
+      nodePipeline(new Project("verify"), {
+        stepProps: { biuld: { command: "x" } } as never,
+      }),
+    ).toThrow(/unknown stepProps key 'biuld'/);
+  });
 });

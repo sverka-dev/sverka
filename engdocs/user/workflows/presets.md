@@ -12,7 +12,7 @@ generic-merge dead end it replaced.
 ## Usage
 
 ```ts
-import { Project } from "@sverka/workflow";
+import { Project, ShellStep } from "@sverka/workflow";
 import { nodePipeline } from "@sverka/preset-node";
 
 const proj = new Project("verify");
@@ -48,6 +48,14 @@ export default proj;
   construction — before DSL normalization, so absence and emptiness stay
   distinct. Merged shallow per prop; `dependsOn` replaces the canonical
   edge wholesale when present.
+- **Unknown ids fail loud.** `checks` entries and `stepProps` keys outside
+  the canonical set throw at factory time — a typo never silently drops a
+  check.
+- **Addition means wiring roots.** A step you add runs only when an entry
+  reaches it: edges are followed backward, so `dependsOn: ["build"]` does
+  not make `e2e` run when the entry selects `test`. Either make an existing
+  root depend on the added step, or add the step to the entry's `roots`.
+
 - **Sharing is npm.** A team's shared config is a package exporting preset
   factories with its own defaults. Consumers version it through
   devDependencies; updates flow through dependabot/renovate. There is no

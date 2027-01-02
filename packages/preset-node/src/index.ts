@@ -55,10 +55,28 @@ function canonicalEdges(
  * The consumer keeps authoring into the returned pipeline with the
  * ordinary DSL — composition by addition (Spec 58).
  */
+function validateIds(options: NodePipelineOptions): void {
+  for (const check of options.checks ?? []) {
+    if (!CANONICAL_CHECKS.includes(check)) {
+      throw new Error(
+        `unknown check '${check}' — canonical checks are: ${CANONICAL_CHECKS.join(", ")}`,
+      );
+    }
+  }
+  for (const key of Object.keys(options.stepProps ?? {})) {
+    if (!CANONICAL_CHECKS.includes(key as NodeCheck)) {
+      throw new Error(
+        `unknown stepProps key '${key}' — canonical checks are: ${CANONICAL_CHECKS.join(", ")}`,
+      );
+    }
+  }
+}
+
 export function nodePipeline(
   project: Project,
   options: NodePipelineOptions = {},
 ): Pipeline {
+  validateIds(options);
   const pm = options.pm ?? "npm";
   const checks = options.checks ?? CANONICAL_CHECKS;
   const edges = canonicalEdges(checks);
