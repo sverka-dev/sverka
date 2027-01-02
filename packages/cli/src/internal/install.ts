@@ -102,14 +102,29 @@ export function installDependencies(
   // would run as the user. .cmd shims cannot spawn without a shell, so
   // on Windows the resolved path goes to the shell pre-quoted (paths
   // under Program Files carry spaces); arguments are fixed constants.
-  const command = process.platform === "win32" ? `"${binary}"` : binary;
-  const result = spawnSync(command, ["install", ...suppression.args], {
-    cwd: root,
-    stdio: "ignore",
-    timeout: 300_000,
-    env: { ...process.env, ...suppression.env },
-    shell: process.platform === "win32",
-  });
+  const args = ["install", ...suppression.args];
+  // .cmd shims cannot be spawned directly on Windows — they need cmd.exe.
+  // The command line is safe to assemble by hand: every element is either
+  // a fixed constant or a PATH-resolved absolute filesystem path, and the
+  // path is double-quoted for the spaces under Program Files.
+  const isWindows = process.platform === "win32";
+  const result = isWindows
+    ? spawnSync(
+        process.env.ComSpec ?? "cmd.exe",
+        ["/d", "/s", "/c", `"${binary}" ${args.join(" ")}`],
+        {
+          cwd: root,
+          stdio: "ignore",
+          timeout: 300_000,
+          env: { ...process.env, ...suppression.env },
+        },
+      )
+    : spawnSync(binary, args, {
+        cwd: root,
+        stdio: "ignore",
+        timeout: 300_000,
+        env: { ...process.env, ...suppression.env },
+      });
   if (result.status === 0) return true;
   const cause = result.error !== undefined ? ` (${result.error.message})` : "";
   output.errorLine(

@@ -12,7 +12,15 @@
  * instead: their purpose is detection fidelity (edges, pm detection), and
  * the link resolves through the repo's own node_modules, so no network.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, existsSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  symlinkSync,
+  existsSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -60,7 +68,11 @@ function writeFixture(dir: string, f: Fixture): void {
   };
   writeFileSync(
     join(dir, "package.json"),
-    JSON.stringify({ name: `fixture-${f.name}`, version: "0.0.0", scripts }, null, 2),
+    JSON.stringify(
+      { name: `fixture-${f.name}`, version: "0.0.0", scripts },
+      null,
+      2,
+    ),
   );
   if (f.lockfile !== undefined) {
     writeFileSync(join(dir, f.lockfile), "{}");
@@ -81,7 +93,11 @@ function linkLocalWorkflow(dir: string): void {
   mkdirSync(scope, { recursive: true });
   // symlinked package realpaths into this repo, so its own dependency
   // (constructs) resolves through the repo's node_modules — no network
-  symlinkSync(join(repoRoot, "packages/workflow"), join(scope, "workflow"), "dir");
+  symlinkSync(
+    join(repoRoot, "packages/workflow"),
+    join(scope, "workflow"),
+    "dir",
+  );
 }
 
 for (const fixture of FIXTURES) {
@@ -90,7 +106,11 @@ for (const fixture of FIXTURES) {
     writeFixture(dir, fixture);
     run(["git", "init", "-q"], dir, `${fixture.name}: git init`);
 
-    run(["bun", bin, "init", "--root", dir, "--detect"], dir, `${fixture.name}: init`);
+    run(
+      ["bun", bin, "init", "--root", dir, "--detect"],
+      dir,
+      `${fixture.name}: init`,
+    );
 
     const configPath = join(dir, "sverka.config.ts");
     if (!existsSync(configPath)) fail(`${fixture.name}: no config generated`);
@@ -102,7 +122,9 @@ for (const fixture of FIXTURES) {
       fail(`${fixture.name}: nx targetDefaults edges missing from config`);
     }
 
-    const installed = existsSync(join(dir, "node_modules", "@sverka", "workflow"));
+    const installed = existsSync(
+      join(dir, "node_modules", "@sverka", "workflow"),
+    );
     if (!installed) linkLocalWorkflow(dir);
 
     const runResult = spawnSync(
