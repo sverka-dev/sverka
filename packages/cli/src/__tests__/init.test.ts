@@ -364,6 +364,38 @@ describe("init command", () => {
     );
   });
 
+  it("--detect: an exact target default overrides the wildcard entirely", async () => {
+    // nx precedence — exact replaces glob, never merges: a target whose
+    // exact entry lists no deps must not inherit the wildcard edges,
+    // even when the wildcard edge names a detected check
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "nx-override-fixture",
+        scripts: { build: "echo build", test: "echo test" },
+      }),
+      "utf8",
+    );
+    await writeFile(
+      join(dir, "nx.json"),
+      JSON.stringify({
+        targetDefaults: {
+          "*": { dependsOn: ["build"] },
+          test: { dependsOn: [] },
+        },
+      }),
+      "utf8",
+    );
+    await initGitRepo(dir);
+    const out = new CaptureWriter();
+    const code = await main(["init", "--root", dir, "--detect"], {
+      output: out,
+    });
+    expect(code).toBe(0);
+    const content = await readFile(join(dir, "sverka.config.ts"), "utf8");
+    expect(content).not.toContain("dependsOn");
+  });
+
   it("--detect works without a git repository", async () => {
     await writeFile(
       join(dir, "package.json"),

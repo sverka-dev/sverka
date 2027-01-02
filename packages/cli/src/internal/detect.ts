@@ -185,9 +185,16 @@ export async function detectProjectChecks(
   const nxDeps = readNxTargetDeps(root);
   const ids = new Set(checks.map((c) => c.checkId));
   for (const check of checks) {
-    const deps = [...(nxDeps["*"] ?? []), ...(nxDeps[check.checkId] ?? [])]
-      .filter((d) => ids.has(d) && d !== check.checkId)
-      .filter((d, i, arr) => arr.indexOf(d) === i);
+    // nx precedence: an exact target default REPLACES the glob default —
+    // they never merge. An exact entry with empty dependsOn is how a
+    // project opts out of wildcard edges entirely.
+    const raw =
+      check.checkId in nxDeps
+        ? (nxDeps[check.checkId] ?? [])
+        : (nxDeps["*"] ?? []);
+    const deps = raw
+      .filter((x) => ids.has(x) && x !== check.checkId)
+      .filter((x, i, arr) => arr.indexOf(x) === i);
     if (deps.length > 0) check.dependsOn = deps;
   }
 
