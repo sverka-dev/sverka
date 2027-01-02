@@ -218,12 +218,19 @@ jobs:
                   # trusted-publisher bootstrap only the npm owner can run,
                   # and its publish fails auth-shaped until then. A package
                   # that DOES exist failing auth is a regression — stays hard.
+                  # Only an explicit E404 proves absence: any other lookup
+                  # failure (transient registry error, network, timeout) means
+                  # existence is UNKNOWN — and unknown stays hard, otherwise a
+                  # flaky lookup could downgrade a real auth regression.
+                  viewlog=$(mktemp)
+                  npm view "$name" version >"$viewlog" 2>&1
                   if grep -qiE 'ENEEDAUTH|E401|401 Unauthorized|You must be logged in|authenticate' "$publog" \
-                    && ! npm view "$name" version >/dev/null 2>&1; then
+                    && grep -qiE 'E404|404 Not Found' "$viewlog"; then
                     echo "::warning::could not publish $name@$version — the package is new and has no trusted publisher yet. Run the one-time bootstrap: npm trust github $name --file release.yml --repo sverka-dev/sverka --allow-publish"
-                    rm -f "$publog"
+                    rm -f "$publog" "$viewlog"
                     continue
                   fi
+                  rm -f "$viewlog"
                   rm -f "$publog"
                   echo "::error::could not publish $name@$version"
                   failed=1
