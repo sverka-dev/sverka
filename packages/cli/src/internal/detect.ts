@@ -118,9 +118,10 @@ function readNxTargetDeps(root: string): Record<string, string[]> {
       const local = def.dependsOn
         .map(sameProjectDepTarget)
         .filter((x): x is string => x !== undefined);
-      // a glob key ("*") applies to every target: its deps land under the
-      // literal key and merge at lookup time
-      if (local.length > 0) out[target] = local;
+      // presence matters, not just content: an exact key with empty (or
+      // fully cross-project) dependsOn still REPLACES the glob default —
+      // that is the nx opt-out shape
+      out[target] = local;
     }
     return out;
   } catch {
