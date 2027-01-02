@@ -50,6 +50,22 @@ function canonicalEdges(
   return edges;
 }
 
+function stepPropsFor(
+  check: NodeCheck,
+  pm: PackageManager,
+  predecessor: string | undefined,
+  tweaks: StepTweaks | undefined,
+): ShellStepProps {
+  const t = tweaks ?? {};
+  const canonicalEdge = predecessor === undefined ? undefined : [predecessor];
+  const dependsOn = t.dependsOn ?? canonicalEdge;
+  return {
+    ...t,
+    command: t.command ?? `${pm} run ${check}`,
+    ...(dependsOn !== undefined ? { dependsOn } : {}),
+  };
+}
+
 /**
  * Construct the standard node pipeline into `project` and return it.
  * The consumer keeps authoring into the returned pipeline with the
@@ -83,15 +99,12 @@ export function nodePipeline(
   const pipeline = new PipelineCtor(project, options.id ?? "ci");
   for (const check of CANONICAL_CHECKS) {
     if (!checks.includes(check)) continue;
-    const tweaks = options.stepProps?.[check] ?? {};
-    const predecessor = edges.get(check);
-    const canonicalEdge = predecessor === undefined ? undefined : [predecessor];
-    const dependsOn = tweaks.dependsOn ?? canonicalEdge;
-    const props: ShellStepProps = {
-      ...tweaks,
-      command: tweaks.command ?? `${pm} run ${check}`,
-      ...(dependsOn !== undefined ? { dependsOn } : {}),
-    };
+    const props = stepPropsFor(
+      check,
+      pm,
+      edges.get(check),
+      options.stepProps?.[check],
+    );
     // Constructors register into the pipeline scope — the registration is
     // the effect, the instance is not used here (the authoring DSL design).
     new ShellStep(pipeline, check, props); // NOSONAR S1848 — construct registration
