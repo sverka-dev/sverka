@@ -1,3 +1,15 @@
+## 0.2.56 (2027-01-02)
+
+### 🚀 Features
+
+- **ci:** onboarding e2e gate — init --detect && sverka run green on three consumer shapes ([#475](https://github.com/sverka-dev/sverka/pull/475))
+- **cli:** init closes the validation loop — load the generated config, print what will run ([#476](https://github.com/sverka-dev/sverka/pull/476))
+
+### ❤️ Thank You
+
+- Devin AI
+- Petr Plenkov @ThePlenkov
+
 ## 0.2.55 (2027-01-02)
 
 ### 🚀 Features
