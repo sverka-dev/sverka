@@ -106,6 +106,23 @@ const doctor = new ShellStep(ci, "doctor", {
   command: "bun packages/cli/src/bin.ts doctor",
 });
 
+// Onboarding gate — the phase 0 exit criterion: `init --detect &&
+// sverka run` must pass with zero manual edits on the three consumer
+// shapes (node-plain, nx-monorepo, bun). The npm fixture exercises the
+// real registry install; the others prove detection fidelity (nx edges,
+// pm detection) against the linked local workflow build.
+const onboardingE2e = new ShellStep(ci, "onboarding-e2e", {
+  // CI jobs are isolated runners: `needs: build` orders but does not ship
+  // dist/. The fixture installs resolve the workflow package through its
+  // dist exports (file:/link: copy the checkout), so the build must happen
+  // in-job — the nx cache keeps the repeat near-instant locally.
+  command: "bun run build && bun scripts/onboarding-e2e.ts",
+  // shell operators need the shell runtime — the host driver rejects
+  // `&&` in a bare command before anything starts
+  runtime: { shell: "sh" },
+  dependsOn: [build.node.id],
+});
+
 // Drift guard: .github/workflows/sverka.yml must equal `compile --pin`
 // output — catches edits to the generated file (e.g. dependabot bumps
 // that belong in the compiler's pinned-actions registry instead).
@@ -249,6 +266,7 @@ const ciRoots = [
   actionlint.node.id,
   zizmor.node.id,
   selfRun.node.id,
+  onboardingE2e.node.id,
 ];
 
 export const onPush = new Entry(ci, "on-push", {
