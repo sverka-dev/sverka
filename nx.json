@@ -12,6 +12,7 @@
       "hub",
       "playground",
       "plugin-mcp",
+      "preset-node",
       "reporter",
       "runtime",
       "sarif-viewer-tui",

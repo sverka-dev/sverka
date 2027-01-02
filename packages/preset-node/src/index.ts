@@ -1,0 +1,83 @@
+import type { Project, Pipeline, ShellStepProps } from "@sverka/workflow";
+import { Pipeline as PipelineCtor, ShellStep } from "@sverka/workflow";
+
+export type PackageManager = "npm" | "pnpm" | "yarn" | "bun";
+
+export type NodeCheck = "build" | "typecheck" | "lint" | "test";
+
+/** Canonical order — each check's default edge points at its predecessor. */
+export const CANONICAL_CHECKS: readonly NodeCheck[] = [
+  "build",
+  "typecheck",
+  "lint",
+  "test",
+];
+
+export type StepTweaks = Partial<Omit<ShellStepProps, "command">> & {
+  readonly command?: string;
+};
+
+export interface NodePipelineOptions {
+  /** Package manager prefix for every `run` command. Default: npm. */
+  readonly pm?: PackageManager;
+  /**
+   * Checks to construct, in canonical order. A check absent from the
+   * list is never constructed — removal by construction (Spec 58).
+   */
+  readonly checks?: readonly NodeCheck[];
+  /**
+   * Per-check prop tweaks, applied at construction — before DSL
+   * normalization, so absence and emptiness stay distinct (Spec 58).
+   * Merged shallow per prop; dependsOn replaces the canonical edge
+   * wholesale when present.
+   */
+  readonly stepProps?: Partial<Record<NodeCheck, StepTweaks>>;
+  /** Pipeline id. Default: "ci". */
+  readonly id?: string;
+}
+
+function canonicalEdges(
+  checks: readonly NodeCheck[],
+): ReadonlyMap<NodeCheck, string | undefined> {
+  const edges = new Map<NodeCheck, string | undefined>();
+  let predecessor: string | undefined;
+  for (const check of CANONICAL_CHECKS) {
+    if (checks.includes(check)) {
+      edges.set(check, predecessor);
+      predecessor = check;
+    }
+  }
+  return edges;
+}
+
+/**
+ * Construct the standard node pipeline into `project` and return it.
+ * The consumer keeps authoring into the returned pipeline with the
+ * ordinary DSL — composition by addition (Spec 58).
+ */
+export function nodePipeline(
+  project: Project,
+  options: NodePipelineOptions = {},
+): Pipeline {
+  const pm = options.pm ?? "npm";
+  const checks = options.checks ?? CANONICAL_CHECKS;
+  const edges = canonicalEdges(checks);
+  const pipeline = new PipelineCtor(project, options.id ?? "ci");
+  for (const check of CANONICAL_CHECKS) {
+    if (!checks.includes(check)) continue;
+    const tweaks = options.stepProps?.[check] ?? {};
+    const dependsOn =
+      tweaks.dependsOn !== undefined
+        ? tweaks.dependsOn
+        : edges.get(check)
+          ? [edges.get(check)!]
+          : undefined;
+    const props: ShellStepProps = {
+      ...tweaks,
+      command: tweaks.command ?? `${pm} run ${check}`,
+      ...(dependsOn !== undefined ? { dependsOn } : {}),
+    };
+    new ShellStep(pipeline, check, props);
+  }
+  return pipeline;
+}
