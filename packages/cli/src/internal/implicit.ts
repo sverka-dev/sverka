@@ -75,6 +75,9 @@ function shellStepProps(check: DetectedCheck): ShellStepProps {
   return {
     command: check.command,
     runtime: { mode: "host" },
+    ...(check.dependsOn !== undefined && check.dependsOn.length > 0
+      ? { dependsOn: check.dependsOn }
+      : {}),
     ...(check.sarifOutput !== undefined
       ? {
           outputs: {

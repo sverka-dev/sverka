@@ -28,6 +28,8 @@ export interface DetectedCheck {
   sarifOutput?: string;
   /** Where the check came from. */
   source: "planner" | "script";
+  /** Same-project target dependencies mirrored from nx targetDefaults. */
+  dependsOn?: string[];
 }
 
 /** package.json script names that map to pipeline steps. */
@@ -79,9 +81,54 @@ function isPhantomScriptStep(
 }
 
 /**
- * Detect checks for the project at `root`: planner proposals (filtered to
- * real scripts) plus any known check scripts the planner did not cover.
+ * Classify one nx dependsOn entry: same-project edges yield their target
+ * name, cross-project edges (the ^ string form, object forms naming other
+ * projects) yield undefined. Object entries without a projects key default
+ * to same-project in nx semantics.
  */
+function sameProjectDepTarget(entry: unknown): string | undefined {
+  if (typeof entry === "string") {
+    return entry.startsWith("^") ? undefined : entry;
+  }
+  if (typeof entry !== "object" || entry === null) return undefined;
+  const obj = entry as { target?: unknown; projects?: unknown };
+  if (typeof obj.target !== "string") return undefined;
+  if (obj.projects !== undefined && obj.projects !== "self") return undefined;
+  return obj.target;
+}
+
+/**
+ * Read same-project target dependencies from nx.json targetDefaults.
+ * Returns a map of target name to the targets it depends on within the
+ * project. `^target` entries are cross-project (upstream projects) and
+ * never become step edges — they order nx's internal execution, not the
+ * root-level pipeline. Missing or malformed nx.json yields an empty map.
+ */
+function readNxTargetDeps(root: string): Record<string, string[]> {
+  try {
+    const nx = JSON.parse(readFileSync(join(root, "nx.json"), "utf8")) as {
+      targetDefaults?: Record<string, { dependsOn?: unknown }>;
+    };
+    const out: Record<string, string[]> = {};
+    for (const [target, def] of Object.entries(nx.targetDefaults ?? {})) {
+      // nx allows object-form entries ({ target: "build", projects: "self" })
+      // — a same-project dependency exactly like the string form. Entries
+      // naming other projects are cross-project and dropped like ^deps.
+      if (!Array.isArray(def.dependsOn)) continue;
+      const local = def.dependsOn
+        .map(sameProjectDepTarget)
+        .filter((x): x is string => x !== undefined);
+      // presence matters, not just content: an exact key with empty (or
+      // fully cross-project) dependsOn still REPLACES the glob default —
+      // that is the nx opt-out shape
+      out[target] = local;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 export async function detectProjectChecks(
   root: string,
 ): Promise<DetectedCheck[]> {
@@ -129,6 +176,27 @@ export async function detectProjectChecks(
       command: `${pm} run ${name}`,
       source: "script",
     });
+  }
+
+  // Mirror nx targetDefaults dependencies into step edges. nx knows the
+  // ordering already — flat detection dropping it sent repos whose tests
+  // need build artifacts red on their first generated run (#472). Edges
+  // pointing at undetected targets are dropped: a step cannot depend on
+  // a step that does not exist.
+  const nxDeps = readNxTargetDeps(root);
+  const ids = new Set(checks.map((c) => c.checkId));
+  for (const check of checks) {
+    // nx precedence: an exact target default REPLACES the glob default —
+    // they never merge. An exact entry with empty dependsOn is how a
+    // project opts out of wildcard edges entirely.
+    const raw =
+      check.checkId in nxDeps
+        ? (nxDeps[check.checkId] ?? [])
+        : (nxDeps["*"] ?? []);
+    const deps = raw
+      .filter((x) => ids.has(x) && x !== check.checkId)
+      .filter((x, i, arr) => arr.indexOf(x) === i);
+    if (deps.length > 0) check.dependsOn = deps;
   }
 
   return checks;

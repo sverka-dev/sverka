@@ -258,6 +258,144 @@ describe("init command", () => {
     expect(vout.stderrText).not.toContain("warning");
   });
 
+  it("--detect mirrors nx targetDefaults dependencies into step edges", async () => {
+    // regression (#472): flat detection ignores the dependency graph nx
+    // already knows — a repo whose tests need build artifacts went red on
+    // the first generated run. nx.json targetDefaults is the honest source
+    // of truth for same-project target ordering.
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "x",
+        scripts: {
+          build: "nx run-many -t build",
+          test: "nx run-many -t test",
+          lint: "nx run-many -t lint",
+        },
+      }),
+    );
+    await writeFile(
+      join(dir, "nx.json"),
+      JSON.stringify({
+        targetDefaults: {
+          build: { dependsOn: ["^build"] },
+          test: { dependsOn: ["build"] },
+        },
+      }),
+    );
+    await initGitRepo(dir);
+    const out = new CaptureWriter();
+    const code = await main(["init", "--root", dir, "--detect"], {
+      output: out,
+    });
+    expect(code).toBe(0);
+    const content = await readFile(join(dir, "sverka.config.ts"), "utf8");
+    // test depends on build within the project; ^build is cross-project
+    // and must NOT appear as a step edge
+    expect(content).toMatch(
+      /new ShellStep\(ci, "test", \{[^}]*dependsOn: \["build"\]/,
+    );
+    expect(content).not.toContain("^build");
+  });
+
+  it("--detect drops nx edges to targets that are not detected checks", async () => {
+    // regression: an edge naming an undetected target would emit a dependsOn
+    // reference to a step that does not exist, producing an invalid config
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "nx-filter-fixture",
+        scripts: { test: "echo test" },
+      }),
+      "utf8",
+    );
+    await writeFile(
+      join(dir, "nx.json"),
+      JSON.stringify({
+        targetDefaults: {
+          test: {
+            dependsOn: ["build", { target: "codegen", projects: "self" }],
+          },
+        },
+      }),
+      "utf8",
+    );
+    await initGitRepo(dir);
+    const out = new CaptureWriter();
+    const code = await main(["init", "--root", dir, "--detect"], {
+      output: out,
+    });
+    expect(code).toBe(0);
+    const content = await readFile(join(dir, "sverka.config.ts"), "utf8");
+    // neither build nor codegen is a detected check — no edge survives
+    expect(content).not.toContain("dependsOn");
+  });
+
+  it("--detect reads object-form same-project deps and glob defaults", async () => {
+    // nx object form ({ target, projects: "self" }) is a same-project edge;
+    // "*" defaults apply to every target
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "nx-obj-fixture",
+        scripts: { build: "echo build", test: "echo test" },
+      }),
+      "utf8",
+    );
+    await writeFile(
+      join(dir, "nx.json"),
+      JSON.stringify({
+        targetDefaults: {
+          "*": { dependsOn: [] },
+          test: { dependsOn: [{ target: "build", projects: "self" }] },
+        },
+      }),
+      "utf8",
+    );
+    await initGitRepo(dir);
+    const out = new CaptureWriter();
+    const code = await main(["init", "--root", dir, "--detect"], {
+      output: out,
+    });
+    expect(code).toBe(0);
+    const content = await readFile(join(dir, "sverka.config.ts"), "utf8");
+    expect(content).toMatch(
+      /new ShellStep\(ci, "test", \{[^}]*dependsOn: \["build"\]/,
+    );
+  });
+
+  it("--detect: an exact target default overrides the wildcard entirely", async () => {
+    // nx precedence — exact replaces glob, never merges: a target whose
+    // exact entry lists no deps must not inherit the wildcard edges,
+    // even when the wildcard edge names a detected check
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "nx-override-fixture",
+        scripts: { build: "echo build", test: "echo test" },
+      }),
+      "utf8",
+    );
+    await writeFile(
+      join(dir, "nx.json"),
+      JSON.stringify({
+        targetDefaults: {
+          "*": { dependsOn: ["build"] },
+          test: { dependsOn: [] },
+        },
+      }),
+      "utf8",
+    );
+    await initGitRepo(dir);
+    const out = new CaptureWriter();
+    const code = await main(["init", "--root", dir, "--detect"], {
+      output: out,
+    });
+    expect(code).toBe(0);
+    const content = await readFile(join(dir, "sverka.config.ts"), "utf8");
+    expect(content).not.toContain("dependsOn");
+  });
+
   it("--detect works without a git repository", async () => {
     await writeFile(
       join(dir, "package.json"),
