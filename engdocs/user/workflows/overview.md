@@ -113,6 +113,9 @@ The Plan is then either:
 See [GitHub Actions compiler](../compiling/github/) and
 [GitLab CI compiler](../compiling/gitlab/) for the compiler APIs.
 
+For the standard node pipeline as one import instead of hand-written
+steps, see [presets](presets.md).
+
 ## Runtime
 
 Steps can run on the host or in a container:
