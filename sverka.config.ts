@@ -106,6 +106,16 @@ const doctor = new ShellStep(ci, "doctor", {
   command: "bun packages/cli/src/bin.ts doctor",
 });
 
+// Onboarding gate — masterplan phase 0 exit criterion: `init --detect &&
+// sverka run` must pass with zero manual edits on the three consumer
+// shapes (node-plain, nx-monorepo, bun). The npm fixture exercises the
+// real registry install; the others prove detection fidelity (nx edges,
+// pm detection) against the linked local workflow build.
+const onboardingE2e = new ShellStep(ci, "onboarding-e2e", {
+  command: "bun scripts/onboarding-e2e.ts",
+  dependsOn: [build.node.id],
+});
+
 // Drift guard: .github/workflows/sverka.yml must equal `compile --pin`
 // output — catches edits to the generated file (e.g. dependabot bumps
 // that belong in the compiler's pinned-actions registry instead).
@@ -249,6 +259,7 @@ const ciRoots = [
   actionlint.node.id,
   zizmor.node.id,
   selfRun.node.id,
+  onboardingE2e.node.id,
 ];
 
 export const onPush = new Entry(ci, "on-push", {
