@@ -40,7 +40,7 @@ The constructor DSL is a registration mechanism — what it produces is a
 no knowledge of how the steps were authored. It is a pure function over
 structure:
 
-```
+```ts
 compose(base: Project, override: Project): Project
 ```
 
