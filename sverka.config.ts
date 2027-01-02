@@ -112,7 +112,11 @@ const doctor = new ShellStep(ci, "doctor", {
 // real registry install; the others prove detection fidelity (nx edges,
 // pm detection) against the linked local workflow build.
 const onboardingE2e = new ShellStep(ci, "onboarding-e2e", {
-  command: "bun scripts/onboarding-e2e.ts",
+  // CI jobs are isolated runners: `needs: build` orders but does not ship
+  // dist/. The fixture installs resolve the workflow package through its
+  // dist exports (file:/link: copy the checkout), so the build must happen
+  // in-job — the nx cache keeps the repeat near-instant locally.
+  command: "bun run build && bun scripts/onboarding-e2e.ts",
   dependsOn: [build.node.id],
 });
 
