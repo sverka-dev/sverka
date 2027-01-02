@@ -223,7 +223,10 @@ jobs:
                   # existence is UNKNOWN — and unknown stays hard, otherwise a
                   # flaky lookup could downgrade a real auth regression.
                   viewlog=$(mktemp)
-                  npm view "$name" version >"$viewlog" 2>&1
+                  # Guarded: the E404 case is the expected one — under bash
+                  # -e an unguarded failure would end the step before the
+                  # log is ever inspected.
+                  npm view "$name" version >"$viewlog" 2>&1 || true
                   # The auth-shaped publish failure is E401-ish for a
                   # package that exists without trust, but for a package that
                   # was NEVER published npm answers E404 on the PUT itself
