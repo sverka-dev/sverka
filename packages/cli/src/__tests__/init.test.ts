@@ -10,7 +10,9 @@ vi.mock("node:child_process", async (importActual) => {
   const actual = await importActual<typeof import("node:child_process")>();
   return {
     ...actual,
-    spawnSync: vi.fn(actual.spawnSync),
+    // stubbed by default: unit tests must never execute a real pm install
+    // (slow, network-dependent, and not what is being verified)
+    spawnSync: vi.fn(() => ({ status: 0, stderr: "" })),
   };
 });
 import {
@@ -24,6 +26,7 @@ describe("init command", () => {
   let dir: string;
 
   beforeEach(async () => {
+    vi.clearAllMocks();
     dir = await makeTempDir();
   });
 
@@ -145,7 +148,7 @@ describe("init command", () => {
     const out = new CaptureWriter();
     const code = await main(["init", "--root", dir], { output: out });
     expect(code).toBe(0);
-    expect(out.stderr.join("\n")).toMatch(/install/);
+    expect(out.stderr.join("\n")).toContain("`npm install` failed");
   });
 
   it("generated config carries a no-new lint disable — the DSL trips it in consumers", async () => {
