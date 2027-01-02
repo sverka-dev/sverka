@@ -81,10 +81,6 @@ function isPhantomScriptStep(
 }
 
 /**
- * Detect checks for the project at `root`: planner proposals (filtered to
- * real scripts) plus any known check scripts the planner did not cover.
- */
-/**
  * Read same-project target dependencies from nx.json targetDefaults.
  * Returns a map of target name to the targets it depends on within the
  * project. `^target` entries are cross-project (upstream projects) and
@@ -98,10 +94,27 @@ function readNxTargetDeps(root: string): Record<string, string[]> {
     };
     const out: Record<string, string[]> = {};
     for (const [target, def] of Object.entries(nx.targetDefaults ?? {})) {
+      // nx allows object-form entries ({ target: "build", projects: "self" })
+      // — a same-project dependency exactly like the string form. Entries
+      // naming other projects are cross-project and dropped like ^deps.
       if (!Array.isArray(def.dependsOn)) continue;
-      const local = def.dependsOn.filter(
-        (d): d is string => typeof d === "string" && !d.startsWith("^"),
-      );
+      const local: string[] = [];
+      for (const entry of def.dependsOn) {
+        if (typeof entry === "string" && !entry.startsWith("^")) {
+          local.push(entry);
+        } else if (
+          typeof entry === "object" &&
+          entry !== null &&
+          "target" in entry &&
+          typeof (entry as { target: unknown }).target === "string" &&
+          ((entry as { projects?: unknown }).projects === undefined ||
+            (entry as { projects?: unknown }).projects === "self")
+        ) {
+          local.push((entry as { target: string }).target);
+        }
+      }
+      // a glob key ("*") applies to every target: its deps land under the
+      // literal key and merge at lookup time
       if (local.length > 0) out[target] = local;
     }
     return out;
@@ -167,7 +180,9 @@ export async function detectProjectChecks(
   const nxDeps = readNxTargetDeps(root);
   const ids = new Set(checks.map((c) => c.checkId));
   for (const check of checks) {
-    const deps = (nxDeps[check.checkId] ?? []).filter((d) => ids.has(d));
+    const deps = [...(nxDeps["*"] ?? []), ...(nxDeps[check.checkId] ?? [])]
+      .filter((d) => ids.has(d) && d !== check.checkId)
+      .filter((d, i, arr) => arr.indexOf(d) === i);
     if (deps.length > 0) check.dependsOn = deps;
   }
 

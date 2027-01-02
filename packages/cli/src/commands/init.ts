@@ -66,18 +66,19 @@ async function buildDetectedTemplate(root: string): Promise<string | null> {
   const stepLines = checks.map((c) => {
     const id = JSON.stringify(c.checkId);
     const cmd = JSON.stringify(c.command);
+    const props: string[] = [`command: ${cmd}`];
     if (c.sarifOutput !== undefined) {
       const outputsDecl =
         "{ " +
         JSON.stringify(c.sarifOutput) +
         ': { type: "artifact", fromStdout: true } }';
-      return `new ShellStep(ci, ${id}, { command: ${cmd}, outputs: ${outputsDecl} });`;
+      props.push(`outputs: ${outputsDecl}`);
     }
     if (c.dependsOn !== undefined && c.dependsOn.length > 0) {
-      const deps = `[${c.dependsOn.map((d) => JSON.stringify(d)).join(", ")}]`;
-      return `new ShellStep(ci, ${id}, { command: ${cmd}, dependsOn: ${deps} });`;
+      const deps = `[${c.dependsOn.map((x) => JSON.stringify(x)).join(", ")}]`;
+      props.push(`dependsOn: ${deps}`);
     }
-    return `new ShellStep(ci, ${id}, { command: ${cmd} });`;
+    return `new ShellStep(ci, ${id}, { ${props.join(", ")} });`;
   });
   const rootList = checks.map((c) => JSON.stringify(c.checkId)).join(", ");
 
