@@ -42,9 +42,10 @@ const FIXTURES: Fixture[] = [
   { name: "bun-project", lockfile: undefined, pm: "bun" },
 ];
 
+class FixtureFailure extends Error {}
+
 function fail(msg: string): never {
-  console.error(`onboarding-e2e: FAIL — ${msg}`);
-  process.exit(1);
+  throw new FixtureFailure(msg);
 }
 
 function run(cmd: string[], cwd: string, what: string): void {
@@ -77,8 +78,15 @@ function writeFixture(dir: string, f: Fixture): void {
   if (f.lockfile !== undefined) {
     writeFileSync(join(dir, f.lockfile), "{}");
   }
+  // pm detection travels through the packageManager field: a lockfile
+  // would count as install state and trigger a real networked install,
+  // which is the npm fixture's job — here we only need detection fidelity
   if (f.pm === "bun") {
-    writeFileSync(join(dir, "bun.lock"), "");
+    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as {
+      packageManager?: string;
+    };
+    pkg.packageManager = "bun@1.2.0";
+    writeFileSync(join(dir, "package.json"), JSON.stringify(pkg, null, 2));
   }
   if (f.nx) {
     writeFileSync(
@@ -100,6 +108,7 @@ function linkLocalWorkflow(dir: string): void {
   );
 }
 
+const failures: string[] = [];
 for (const fixture of FIXTURES) {
   const dir = mkdtempSync(join(tmpdir(), `sverka-e2e-${fixture.name}-`));
   try {
@@ -153,8 +162,18 @@ for (const fixture of FIXTURES) {
     console.log(
       `onboarding-e2e: ${fixture.name} — init→run green (${steps.length} steps)`,
     );
+  } catch (err) {
+    // every fixture reports — a first-failure exit would hide whether the
+    // others pass, and the shapes are independent by design
+    failures.push(
+      `${fixture.name}: ${err instanceof Error ? err.message : String(err)}`,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+if (failures.length > 0) {
+  for (const f of failures) console.error(`onboarding-e2e: FAIL — ${f}`);
+  process.exit(1);
 }
 console.log("onboarding-e2e: all fixtures green");

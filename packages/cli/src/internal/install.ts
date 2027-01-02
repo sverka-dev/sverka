@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { delimiter } from "node:path";
-import { join } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { delimiter, join, resolve } from "node:path";
 import type { OutputWriter } from "../types.js";
 import type { PmName } from "./config.js";
 
@@ -53,21 +52,27 @@ function scriptSuppression(pm: PmName): {
 }
 
 /**
- * Resolve the package-manager executable on PATH to an absolute path.
- * .cmd/.bat/.exe shims are tried on Windows, the bare name elsewhere.
+ * Resolve the package-manager executable on PATH. Entries are resolved
+ * to absolute paths (a relative PATH entry must not become a checkout-
+ * relative lookup), and on POSIX only executable regular files count.
  * Returns undefined when the manager is not installed.
  */
 function resolveOnPath(pm: PmName): string | undefined {
   const pathEnv = process.env.PATH ?? "";
-  const candidates =
-    process.platform === "win32"
-      ? [`${pm}.cmd`, `${pm}.exe`, `${pm}.bat`, pm]
-      : [pm];
   for (const entry of pathEnv.split(delimiter)) {
     if (entry === "") continue;
-    for (const name of candidates) {
-      const full = join(entry, name);
-      if (existsSync(full)) return full;
+    const full = resolve(entry, pm);
+    try {
+      const st = statSync(full);
+      // a directory named `npm` in an early PATH entry must not shadow
+      // the real binary later in the list
+      if (!st.isFile()) continue;
+      // POSIX executability: the mode bits are the honest check —
+      // accessSync(X_OK) agrees but costs a second syscall
+      if (process.platform !== "win32" && (st.mode & 0o111) === 0) continue;
+      return full;
+    } catch {
+      continue;
     }
   }
   return undefined;
@@ -89,6 +94,16 @@ export function installDependencies(
   pm: PmName,
   output: OutputWriter,
 ): boolean {
+  // package managers are .cmd shims on Windows, which cannot spawn
+  // without a shell — and every shell-mediated form is an uncontrolled-
+  // command-line finding that is right. The manual command is one line;
+  // skip honestly instead of half-solving the platform.
+  if (process.platform === "win32") {
+    output.errorLine(
+      `warning: automatic install is unsupported on Windows — run \`${pm} install\` manually to install the declared @sverka/workflow dependency`,
+    );
+    return false;
+  }
   const binary = resolveOnPath(pm);
   if (binary === undefined) {
     output.errorLine(
@@ -97,34 +112,12 @@ export function installDependencies(
     return false;
   }
   const suppression = scriptSuppression(pm);
-  // Absolute path always: bare-name resolution on Windows searches the
-  // current directory, so a checkout carrying a same-named executable
-  // would run as the user. .cmd shims cannot spawn without a shell, so
-  // on Windows the resolved path goes to the shell pre-quoted (paths
-  // under Program Files carry spaces); arguments are fixed constants.
-  const args = ["install", ...suppression.args];
-  // .cmd shims cannot be spawned directly on Windows — they need cmd.exe.
-  // The command line is safe to assemble by hand: every element is either
-  // a fixed constant or a PATH-resolved absolute filesystem path, and the
-  // path is double-quoted for the spaces under Program Files.
-  const isWindows = process.platform === "win32";
-  const result = isWindows
-    ? spawnSync(
-        process.env.ComSpec ?? "cmd.exe",
-        ["/d", "/s", "/c", `"${binary}" ${args.join(" ")}`],
-        {
-          cwd: root,
-          stdio: "ignore",
-          timeout: 300_000,
-          env: { ...process.env, ...suppression.env },
-        },
-      )
-    : spawnSync(binary, args, {
-        cwd: root,
-        stdio: "ignore",
-        timeout: 300_000,
-        env: { ...process.env, ...suppression.env },
-      });
+  const result = spawnSync(binary, ["install", ...suppression.args], {
+    cwd: root,
+    stdio: "ignore",
+    timeout: 300_000,
+    env: { ...process.env, ...suppression.env },
+  });
   if (result.status === 0) return true;
   const cause = result.error !== undefined ? ` (${result.error.message})` : "";
   output.errorLine(
