@@ -1,6 +1,6 @@
 {
   "name": "@sverka/preset-node",
-  "version": "0.2.56",
+  "version": "0.2.57",
   "description": "Sverka node ecosystem preset \u2014 the standard build/typecheck/lint/test pipeline as one factory",
   "license": "MIT",
   "sideEffects": false,
