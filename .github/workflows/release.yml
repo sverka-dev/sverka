@@ -210,16 +210,36 @@ jobs:
                   fi
                 done
                 if [ "$published" -ne 1 ]; then
-                  # The scoped alias needs a one-time trusted-publisher
-                  # bootstrap that only the npm owner can perform; until then
-                  # its publish always fails auth-shaped. Downgrade ONLY that
-                  # shape — any other failure (tarball registered-but-broken,
-                  # registry errors, post-bootstrap regressions) stays hard.
-                  if [ "$name" = "@sverka/cli" ] && grep -qiE 'ENEEDAUTH|E401|401 Unauthorized|You must be logged in|authenticate' "$publog"; then
-                    echo "::warning::could not publish $name@$version — run the one-time bootstrap: npm trust github @sverka/cli --file release.yml --repo sverka-dev/sverka --allow-publish"
-                    rm -f "$publog"
+                  # Downgrade ONLY the auth-shaped bootstrap case — any other
+                  # failure (tarball registered-but-broken, registry errors,
+                  # post-bootstrap regressions) stays hard.
+                  # The downgrade generalizes beyond the scoped alias: ANY
+                  # package that does not exist on npm yet needs the one-time
+                  # trusted-publisher bootstrap only the npm owner can run,
+                  # and its publish fails auth-shaped until then. A package
+                  # that DOES exist failing auth is a regression — stays hard.
+                  # Only an explicit E404 proves absence: any other lookup
+                  # failure (transient registry error, network, timeout) means
+                  # existence is UNKNOWN — and unknown stays hard, otherwise a
+                  # flaky lookup could downgrade a real auth regression.
+                  viewlog=$(mktemp)
+                  # Guarded: the E404 case is the expected one — under bash
+                  # -e an unguarded failure would end the step before the
+                  # log is ever inspected.
+                  npm view "$name" version >"$viewlog" 2>&1 || true
+                  # The auth-shaped publish failure is E401-ish for a
+                  # package that exists without trust, but for a package that
+                  # was NEVER published npm answers E404 on the PUT itself
+                  # ("could not be found or you do not have permission") —
+                  # observed on @sverka/preset-node's first publish. Both
+                  # shapes name the same remediation.
+                  if grep -qiE 'ENEEDAUTH|E401|401 Unauthorized|You must be logged in|authenticate|404 Not Found - PUT' "$publog" \
+                    && grep -qiE 'E404|404 Not Found' "$viewlog"; then
+                    echo "::warning::could not publish $name@$version — the package is new and has no trusted publisher yet. Run the one-time bootstrap: npm trust github $name --file release.yml --repo sverka-dev/sverka --allow-publish"
+                    rm -f "$publog" "$viewlog"
                     continue
                   fi
+                  rm -f "$viewlog"
                   rm -f "$publog"
                   echo "::error::could not publish $name@$version"
                   failed=1
