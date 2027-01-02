@@ -81,6 +81,23 @@ function isPhantomScriptStep(
 }
 
 /**
+ * Classify one nx dependsOn entry: same-project edges yield their target
+ * name, cross-project edges (the ^ string form, object forms naming other
+ * projects) yield undefined. Object entries without a projects key default
+ * to same-project in nx semantics.
+ */
+function sameProjectDepTarget(entry: unknown): string | undefined {
+  if (typeof entry === "string") {
+    return entry.startsWith("^") ? undefined : entry;
+  }
+  if (typeof entry !== "object" || entry === null) return undefined;
+  const obj = entry as { target?: unknown; projects?: unknown };
+  if (typeof obj.target !== "string") return undefined;
+  if (obj.projects !== undefined && obj.projects !== "self") return undefined;
+  return obj.target;
+}
+
+/**
  * Read same-project target dependencies from nx.json targetDefaults.
  * Returns a map of target name to the targets it depends on within the
  * project. `^target` entries are cross-project (upstream projects) and
@@ -98,21 +115,9 @@ function readNxTargetDeps(root: string): Record<string, string[]> {
       // — a same-project dependency exactly like the string form. Entries
       // naming other projects are cross-project and dropped like ^deps.
       if (!Array.isArray(def.dependsOn)) continue;
-      const local: string[] = [];
-      for (const entry of def.dependsOn) {
-        if (typeof entry === "string" && !entry.startsWith("^")) {
-          local.push(entry);
-        } else if (
-          typeof entry === "object" &&
-          entry !== null &&
-          "target" in entry &&
-          typeof (entry as { target: unknown }).target === "string" &&
-          ((entry as { projects?: unknown }).projects === undefined ||
-            (entry as { projects?: unknown }).projects === "self")
-        ) {
-          local.push((entry as { target: string }).target);
-        }
-      }
+      const local = def.dependsOn
+        .map(sameProjectDepTarget)
+        .filter((x): x is string => x !== undefined);
       // a glob key ("*") applies to every target: its deps land under the
       // literal key and merge at lookup time
       if (local.length > 0) out[target] = local;
