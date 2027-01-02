@@ -10,6 +10,8 @@ import {
   ensureConstructsDependency,
 } from "../internal/config.js";
 import { installDependencies, shouldAutoInstall } from "../internal/install.js";
+import { loadConfig } from "../internal/config.js";
+import { synthesize } from "@sverka/workflow";
 import type { PmName } from "../internal/config.js";
 import { detectProjectChecks } from "../internal/detect.js";
 
@@ -235,6 +237,32 @@ async function openGitignoreNofollow(
 }
 
 /** Emit the init result in the requested output format. */
+/**
+ * Validation loop: load the config init just wrote and report what will
+ * run. A config that loads is proof onboarding worked; a failure is
+ * expected state when the dependency install was skipped or failed —
+ * the user was already warned — so the loop warns instead of failing.
+ */
+async function emitValidationLoop(
+  configPath: string,
+  output: OutputWriter,
+): Promise<void> {
+  try {
+    const project = await loadConfig(configPath);
+    const graph = synthesize(project);
+    const parts = graph.project.pipelines.map(
+      (p) => `${p.id}: ${p.steps.length} steps`,
+    );
+    output.errorLine(`validation: config loads — ${parts.join(", ")}`);
+    output.errorLine("next: `sverka run` executes the pipeline locally");
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e);
+    output.errorLine(
+      `validation: could not load the generated config yet (${reason}) — it resolves once dependencies are installed`,
+    );
+  }
+}
+
 function emitInitResult(
   output: OutputWriter,
   format: GlobalFlags["format"],
@@ -327,6 +355,7 @@ export async function initCommand(
     installDependencies(global.root, pm, output);
   }
   await ensureGitignoreArtifactDir(global.root, output);
+  await emitValidationLoop(configPath, output);
   emitInitResult(output, global.format, configPath, template, start);
   return ExitCode.Success;
 }

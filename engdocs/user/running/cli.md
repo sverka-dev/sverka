@@ -33,7 +33,13 @@ Lifecycle scripts are always suppressed (`--ignore-scripts`, or the
 yarn configuration equivalents): init runs inside checkouts it did not
 write, and hooks are arbitrary code — consumers whose builds need them
 run the full install themselves. The install is best-effort: a failure
-warns with the exact manual command instead of failing init. Projects with no install state yet are left
+warns with the exact manual command instead of failing init.
+
+init closes with a validation loop: it loads the config it just wrote
+and prints the pipeline shape (`validation: config loads — ci: N steps`)
+plus the `sverka run` hint. A config that cannot load yet — the install
+was skipped or failed — degrades to a warning naming the cause, never
+to a failed init. Projects with no install state yet are left
 alone — the first regular install picks the dep up.
 
 ### `sverka validate`

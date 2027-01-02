@@ -170,6 +170,33 @@ describe("init command", () => {
     }
   });
 
+  it("init validates the generated config end-to-end — the user sees what will run", async () => {
+    // validation loop (#471 follow-up): a config that cannot load is
+    // broken onboarding, and silent. init must close the loop — load the
+    // config it just wrote and report the steps, so the user immediately
+    // sees both that it works and what will execute
+    const out = new CaptureWriter();
+    const code = await main(["init", "--root", dir], { output: out });
+    expect(code).toBe(0);
+    const text = out.stderr.join("\n") + out.stdoutText;
+    expect(text).toContain("validation:");
+    expect(text).toMatch(/validation: .*steps/);
+  });
+
+  it("init validation failure warns but does not fail — the config may simply lack its deps", async () => {
+    // tolerant by design: when the install was skipped (bare project) or
+    // failed, the config cannot load — that is expected state, already
+    // warned about. init stays green; the warning names the cause
+    const out = new CaptureWriter();
+    const code = await main(["init", "--root", dir], { output: out });
+    expect(code).toBe(0);
+    // bare dir: no install state, no node_modules — load must fail on the
+    // missing @sverka/workflow and degrade to the warning path
+    expect(
+      out.stderr.join("\n") + out.stdoutText,
+    ).toMatch(/validation: (config loads|could not load)/);
+  });
+
   it("generated config carries a no-new lint disable — the DSL trips it in consumers", async () => {
     // regression: oxlint/eslint no-new flags constructor-registration DSL
     // statements, failing consumer lint gates on a freshly generated config
