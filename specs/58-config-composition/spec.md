@@ -46,12 +46,12 @@ drop a check._ All four are expressible without generic merge.
 
 ```ts
 // @sverka/preset-node (new package)
-import { Project } from "@sverka/workflow";
+import { Project, ShellStep } from "@sverka/workflow";
 import { nodePipeline } from "@sverka/preset-node";
 
 const proj = new Project("verify");
 const ci = nodePipeline(proj, {
-  pm: "bun", // default: detect at runtime
+  pm: "bun", // default: npm — commands are static strings; consumers wanting detection resolve it at config-load time and pass the result
   checks: ["build", "typecheck", "lint", "test"], // subset = removal
   stepProps: {
     test: { dependsOn: ["lint", "build"] }, // prop-level tweak
@@ -78,12 +78,28 @@ The contract:
 - **`checks` is the removal mechanism.** A check absent from the list is
   never constructed — removal by construction, not by post-hoc deletion.
   No removal API exists anywhere else.
+
+- **Edge repair rule.** Edges re-link through the subset: each retained
+  check depends on its nearest _retained_ predecessor in canonical order
+  (build → typecheck → lint → test). Retaining only `["build", "test"]`
+  leaves `test` depending on `build` directly; a retained check with no
+  retained predecessor has no dependency edge.
 - **`stepProps` is the tweak mechanism.** Per-check partial props,
   applied _at construction_ — before normalization, so absence and
   emptiness stay distinct exactly where the distinction lives. Merging
   is the factory's internal business (`{ ...defaults, ...stepProps[id] }`
   per prop key, `dependsOn` replacing wholesale) and never a cross-tree
   problem.
+- **Unknown ids fail loud.** `checks` entries and `stepProps` keys outside
+  the canonical set throw at factory time — a typo must never silently
+  drop a check.
+- **Addition means wiring roots.** A consumer-added step runs only when an
+  entry reaches it: either it is reachable backward from an existing root,
+  or the consumer adds it to the entry's `roots` explicitly. Depends-on
+  edges are followed backward, not forward — `dependsOn: ["build"]` does
+  not make `e2e` run when the entry selects `test`. The factory takes no
+  position on entries; wiring is the consumer's authoring act, and the
+  preset documentation must say so.
 - **Addition is the composition mechanism for everything else.** Because
   the factory returns the real pipeline object, repo-specific steps are
   ordinary steps. `dependsOn` references use the step ids the preset
