@@ -106,7 +106,7 @@ const doctor = new ShellStep(ci, "doctor", {
   command: "bun packages/cli/src/bin.ts doctor",
 });
 
-// Onboarding gate — masterplan phase 0 exit criterion: `init --detect &&
+// Onboarding gate — the phase 0 exit criterion: `init --detect &&
 // sverka run` must pass with zero manual edits on the three consumer
 // shapes (node-plain, nx-monorepo, bun). The npm fixture exercises the
 // real registry install; the others prove detection fidelity (nx edges,
