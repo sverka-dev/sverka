@@ -84,18 +84,17 @@ export function nodePipeline(
   for (const check of CANONICAL_CHECKS) {
     if (!checks.includes(check)) continue;
     const tweaks = options.stepProps?.[check] ?? {};
-    const dependsOn =
-      tweaks.dependsOn !== undefined
-        ? tweaks.dependsOn
-        : edges.get(check)
-          ? [edges.get(check)!]
-          : undefined;
+    const predecessor = edges.get(check);
+    const canonicalEdge = predecessor === undefined ? undefined : [predecessor];
+    const dependsOn = tweaks.dependsOn ?? canonicalEdge;
     const props: ShellStepProps = {
       ...tweaks,
       command: tweaks.command ?? `${pm} run ${check}`,
       ...(dependsOn !== undefined ? { dependsOn } : {}),
     };
-    new ShellStep(pipeline, check, props);
+    // Constructors register into the pipeline scope — the registration is
+    // the effect, the instance is not used here (the authoring DSL design).
+    new ShellStep(pipeline, check, props); // NOSONAR S1848 — construct registration
   }
   return pipeline;
 }

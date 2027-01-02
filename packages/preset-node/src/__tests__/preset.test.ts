@@ -91,8 +91,8 @@ describe("nodePipeline — Spec 58 test plan", () => {
     ).toThrow(/unknown check 'tests'/);
     expect(() =>
       nodePipeline(new Project("verify"), {
-        stepProps: { biuld: { command: "x" } } as never,
+        stepProps: { testing: { command: "x" } } as never,
       }),
-    ).toThrow(/unknown stepProps key 'biuld'/);
+    ).toThrow(/unknown stepProps key 'testing'/);
   });
 });
